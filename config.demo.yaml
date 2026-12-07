@@ -1,0 +1,82 @@
+# Demo-Konfiguration: startet ohne echte Zugangsdaten mit erfundenen Bestellungen.
+# Start:  ERP_CONFIG=config.demo.yaml docker compose up -d --build   (Login: demo / demo)
+# NICHT für echte Daten verwenden.
+web:
+  user: demo
+  password: demo
+sync_interval_minutes: 10
+initial_days: 14
+invoice_on_label: false
+invoice_auto_deliver: false
+companies:
+- key: muster
+  name: Muster GmbH
+  address:
+  - Musterstraße 1
+  - 12345 Musterstadt
+  email: einkauf@ihre-domain.de
+  invoice:
+    prefix: RE-
+    prefix_correction: RK-
+    street: Musterstraße 1
+    zip: '12345'
+    city: Musterstadt
+    vat_id: DE000000000
+    tax_number: 00/000/00000
+    oss: true
+    footer:
+    - 'Geschäftsführer: Vorname Nachname · Amtsgericht Kiel HRB 0000'
+    - 'Bank: Musterbank · IBAN DE00 0000 0000 0000 0000 00'
+  datev:
+    berater: 0
+    mandant: 0
+    skr: '03'
+    wj_beginn: '0101'
+    sachkontenlaenge: 4
+    konten:
+      inland: '8400'
+      eu_oss: '8320'
+      ausfuhr: '8120'
+      debitor: '10000'
+  dhl:
+  - key: muster-dhl
+    name: DHL Demo (Muster-Labels)
+    sandbox: true
+    api_key: DEMO
+    user: user-valid
+    password: SandboxPasswort2023!
+    billing_numbers:
+      V01PAK: '33333333330101'
+      V62KP: '33333333336201'
+      V53WPAK: '33333333335301'
+    product_domestic: V01PAK
+    product_international: V53WPAK
+    default_weight_g: 500
+    packaging_weight_g: 50
+    send_email: false
+    shipper:
+      name1: Muster GmbH
+      addressStreet: Musterstraße
+      addressHouse: '1'
+      postalCode: '12345'
+      city: Musterstadt
+      country: DEU
+      email: versand@ihre-domain.de
+  accounts:
+  - key: demo-shop
+    channel: demo
+    name: Demo-Shop
+    credentials:
+      seed: 1
+      count: 12
+    invoice_delivery: keine
+    stock_sync: vorschau
+  - key: demo-marktplatz
+    channel: demo
+    name: Demo-Marktplatz
+    credentials:
+      seed: 2
+      count: 6
+    invoice_delivery: keine
+    stock_sync: vorschau
+app_name: Händler-ERP Demo

@@ -32,6 +32,7 @@
          {% if o.tracking_reported %}<span class="ok">an Marktplatz gemeldet</span>
          {% else %}<span class="muted">wird beim nächsten Abruf an den Marktplatz gemeldet</span>{% endif %}</p>
       <a class="btn" href="/bestellung/{{ o.id }}/label.pdf" target="_blank">Label drucken</a>
+      <p class="muted" style="margin-top:8px">Sendungsseite für den Kunden: <a href="{{ public_link }}" target="_blank">öffnen</a></p>
       {% if o.status == "label_erstellt" and not o.tracking_reported %}
       <form method="post" action="/bestellung/{{ o.id }}/storno" class="inline"
             onsubmit="return confirm('Label bei DHL stornieren?')"><button class="btn-danger">Label stornieren</button></form>

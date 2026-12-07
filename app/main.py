@@ -27,6 +27,7 @@ from .models import (Company, Invoice, Listing, Order, OrderItem, Product, Purch
 from . import content as inhalte
 from . import accounting as buchhaltung
 from . import importer
+from . import tracking as sendung
 from . import stock_sync as bestand
 from . import invoicing as rechnung
 from . import purchasing as einkauf
@@ -199,7 +200,9 @@ def order_detail(request: Request, order_id: int):
                              .order_by(Invoice.id)).all()
     return render(request, "order.html", o=o, account=account, dhl_accounts=dhl_accounts,
                   default_dhl=default_dhl, weight=weight, product=product, products=PRODUCTS,
-                  invoices=invoices)
+                  invoices=invoices,
+                  public_link=(f"{cfg.public_url}/sendung/{sendung.token(cfg.secret, o.id)}" if cfg.public_url else
+                               f"/sendung/{sendung.token(cfg.secret, o.id)}"))
 
 
 @app.post("/bestellung/{order_id}/status", dependencies=[Depends(auth)])
@@ -807,3 +810,49 @@ def accounting_zip(company: str, monat: str):
             return RedirectResponse(f"/buchhaltung?company={quote(company)}&monat={monat}&msg=" + quote(f"Fehler: {e}"), 303)
     return Response(data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ---------------- Öffentliche Sendungsverfolgung (ohne Anmeldung) ----------------
+
+def _public(request, name, **ctx):
+    ctx.update(app_name=cfg.app_name, attribution_url=ATTRIBUTION_URL, attribution_text=ATTRIBUTION_TEXT,
+               status_labels=STATUS_LABELS)
+    return templates.TemplateResponse(request, name, ctx)
+
+
+def _tracking_view(request, o):
+    from .shipping.dhl import tracking_url as dhl_url
+    return _public(request, "sendung.html", o=o, steps=sendung.steps(o), noindex=True,
+                   dhl_url=dhl_url(o.tracking_number) if o.tracking_number else "")
+
+
+@app.get("/sendung", response_class=HTMLResponse)
+def tracking_form(request: Request):
+    return _public(request, "sendung.html", o=None, error="", noindex=False)
+
+
+@app.post("/sendung", response_class=HTMLResponse)
+def tracking_lookup(request: Request, bestellnummer: str = Form(""), plz: str = Form("")):
+    if not sendung.allowed(request.client.host if request.client else "?"):
+        return _public(request, "sendung.html", o=None, noindex=True,
+                       error="Zu viele Anfragen. Bitte versuchen Sie es in einigen Minuten erneut.")
+    with SessionLocal() as s:
+        o = sendung.lookup(s, bestellnummer, plz)
+    if not o:
+        return _public(request, "sendung.html", o=None, noindex=True,
+                       error="Keine Bestellung gefunden. Bitte Bestellnummer und Postleitzahl prüfen.")
+    return _tracking_view(request, o)
+
+
+@app.get("/sendung/{tok}", response_class=HTMLResponse)
+def tracking_direct(request: Request, tok: str):
+    with SessionLocal() as s:
+        o = sendung.order_from_token(s, cfg.secret, tok)
+    if not o:
+        raise HTTPException(404)
+    return _tracking_view(request, o)
+
+
+@app.get("/robots.txt", response_class=Response)
+def robots():
+    return Response("User-agent: *\nAllow: /sendung$\nDisallow: /\n", media_type="text/plain")

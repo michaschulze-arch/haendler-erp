@@ -60,6 +60,8 @@ class Config:
     web_user: str
     web_password: str
     app_name: str = "Händler-ERP"
+    public_url: str = ""          # öffentliche Adresse, z. B. https://erp.ihre-domain.de (für Sendungsverfolgung)
+    secret: str = ""              # geheimer Schlüssel für Sendungs-Links
     sync_interval_minutes: int = 10
     invoice_on_label: bool = False      # Rechnung automatisch beim Erstellen des Labels
     invoice_auto_deliver: bool = False  # Rechnung danach automatisch zustellen (E-Mail/Amazon)
@@ -97,6 +99,8 @@ def load_config(path: str = CONFIG_PATH) -> Config:
         companies=companies, accounts=accounts, dhl_accounts=dhl_accounts,
         web_user=web.get("user", "admin"), web_password=web["password"],
         app_name=data.get("app_name", "Händler-ERP"),
+        public_url=str(data.get("public_url", "")).rstrip("/"),
+        secret=str(data.get("secret") or web["password"]),
         sync_interval_minutes=data.get("sync_interval_minutes", 10),
         invoice_on_label=data.get("invoice_on_label", False),
         invoice_auto_deliver=data.get("invoice_auto_deliver", False),

@@ -17,7 +17,7 @@ services:
       ERP_CONFIG: /srv/config.yaml
       DATA_DIR: /srv/data
     volumes:
-      - ./config.yaml:/srv/config.yaml:ro
+      - ./${ERP_CONFIG:-config.yaml}:/srv/config.yaml:ro
       - ./data:/srv/data               # Label-PDFs
     ports:
       - "127.0.0.1:8000:8000"   # nur lokal; von außen über HTTPS-Proxy (siehe Anleitung)

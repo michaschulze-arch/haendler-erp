@@ -135,6 +135,14 @@ def merge_pdfs(paths: list[Path]) -> Path | None:
     return out
 
 
+def _public_tracking_url(cfg: Config, o) -> str:
+    """Eigene Sendungsseite (mit Link auf testament.net), sonst direkt DHL."""
+    if cfg.public_url:
+        from ..tracking import token
+        return f"{cfg.public_url}/sendung/{token(cfg.secret, o.id)}"
+    return tracking_url(o.tracking_number)
+
+
 def report_pending(cfg: Config) -> list[str]:
     """Alle Labels, deren Tracking noch nicht gemeldet ist, an die Marktplätze melden."""
     msgs = []
@@ -153,7 +161,7 @@ def report_pending(cfg: Config) -> list[str]:
             try:
                 get_connector(acc.channel, acc.credentials).report_shipment(
                     o, o.tracking_number, o.label_created_at or datetime.utcnow(), "DHL",
-                    tracking_url(o.tracking_number), dhl.shipper if dhl else {})
+                    _public_tracking_url(cfg, o), dhl.shipper if dhl else {})
                 o.tracking_reported, o.status, o.shipped_at, o.last_error = \
                     True, "versendet", datetime.utcnow(), None
                 msgs.append(f"{o.external_id}: gemeldet")

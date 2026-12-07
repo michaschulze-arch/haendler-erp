@@ -1,4 +1,6 @@
 # app_name: "Händler-ERP"      # Name oben links in der Oberfläche
+# public_url: "https://erp.ihre-domain.de"   # öffentliche Adresse -> Kunden bekommen Ihre Sendungsseite statt direkt DHL
+# secret: "langer-zufaelliger-text"          # für die Sendungs-Links (sonst wird das Web-Passwort genommen)
 # Kopieren nach config.yaml und ausfüllen. Diese Datei enthält Zugangsdaten:
 # nur auf dem Server speichern, nicht weitergeben (chmod 600 config.yaml).
 

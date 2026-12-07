@@ -114,7 +114,28 @@ class DhlClient:
         return self.acc.product_domestic if (country or "DE").upper() == "DE" \
             else self.acc.product_international
 
+    def _demo_label(self, order, product: str, weight_g: int) -> LabelResult:
+        """Demo-Modus (api_key: DEMO): erzeugt ein Muster-Label lokal, ohne DHL."""
+        import io
+        import random
+        from reportlab.lib.units import mm
+        from reportlab.pdfgen import canvas
+        no = "DEMO" + "".join(random.choice("0123456789") for _ in range(16))
+        buf = io.BytesIO()
+        c = canvas.Canvas(buf, pagesize=(103 * mm, 150 * mm))
+        c.setFont("Helvetica-Bold", 16); c.drawString(8 * mm, 138 * mm, "MUSTER – KEIN GÜLTIGES LABEL")
+        c.setFont("Helvetica", 10)
+        y = 120
+        for line in [PRODUCTS.get(product, product), f"{weight_g} g", "", "Empfänger:", order.ship_name,
+                     order.ship_street, f"{order.ship_zip} {order.ship_city}", order.ship_country, "", f"Sendung: {no}"]:
+            c.drawString(8 * mm, y * mm, line or ""); y -= 7
+        c.rect(8 * mm, 10 * mm, 87 * mm, 20 * mm); c.drawCentredString(51.5 * mm, 18 * mm, no)
+        c.save()
+        return LabelResult(shipment_no=no, pdf=buf.getvalue())
+
     def create_label(self, order, product: str, weight_g: int) -> LabelResult:
+        if self.acc.api_key == "DEMO":
+            return self._demo_label(order, product, weight_g)
         billing = self.acc.billing_numbers.get(product)
         if not billing:
             raise DhlError(f"Keine Abrechnungsnummer für {product} im DHL-Konto {self.acc.key}")
@@ -148,6 +169,8 @@ class DhlClient:
                            pdf=base64.b64decode(item["label"]["b64"]))
 
     def cancel_label(self, shipment_no: str):
+        if self.acc.api_key == "DEMO":
+            return
         r = self.client.delete(self.url, params={"profile": PROFILE, "shipment": shipment_no})
         if r.status_code >= 300:
             raise DhlError(f"Storno fehlgeschlagen (HTTP {r.status_code}): {r.text[:300]}")

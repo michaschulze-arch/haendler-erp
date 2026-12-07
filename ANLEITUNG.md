@@ -258,6 +258,22 @@ Hinweise je Kanal: Amazon braucht `seller_id`. Shopify meldet an den ersten
 Lagerort, oder an `location_id` aus den Zugangsdaten. Bei eBay müssen die
 Angebote mit SKU angelegt sein. OTTO ist noch nicht mit echtem Zugang getestet.
 
+## 8b. Sendungsverfolgung für Ihre Kunden
+
+Unter `https://ihre-adresse/sendung` können Kunden ohne Anmeldung mit
+Bestellnummer und Postleitzahl den Status ihrer Bestellung sehen. Jede Bestellung
+hat außerdem einen geschützten Direktlink (in der Bestellung: „Sendungsseite für
+den Kunden“). Wenn `public_url` in `config.yaml` gesetzt ist, bekommen
+Shopify-Kunden in der Versandbestätigung diesen Link statt des DHL-Links.
+
+Schutz: Ohne passende Postleitzahl oder signierten Link sieht niemand eine
+Bestellung. Wiederholte Fehlversuche werden gebremst. Seiten mit Bestelldaten
+sind für Suchmaschinen gesperrt. Die Verwaltungsoberfläche bleibt
+passwortgeschützt.
+
+Für den Reverse-Proxy (Caddy) muss nur `/sendung` öffentlich erreichbar sein.
+Alles andere ist ohnehin mit Passwort geschützt.
+
 ## 9. Neue Marktplätze, Shops und Kassensysteme anschließen
 
 Jede Schnittstelle ist eine einzelne Datei im Ordner `app/connectors/`. Die
