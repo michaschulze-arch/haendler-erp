@@ -155,3 +155,71 @@ def apply(s, company_id: int, recs: list[dict], overwrite_stock: bool) -> dict:
         s.flush()
     s.commit()
     return {"created": created, "updated": updated}
+
+
+
+# ---------------------------------------------------------------- Produktpaket (JSON)
+# Format: Liste von Produkten wie aus der Shopify-Admin-API:
+# [{title, handle, vendor, productType, descriptionHtml, seo{title,description},
+#   media{nodes[{alt, image{url}}]}, variants{nodes[{sku, title, price, selectedOptions[], inventoryQuantity}]}}]
+
+def package_preview(s, company_id: int, products: list[dict]) -> dict:
+    skus = [v["sku"] for p in products for v in p.get("variants", {}).get("nodes", []) if v.get("sku")]
+    existing = set(s.scalars(select(Product.sku).where(Product.company_id == company_id,
+                                                       Product.sku.in_(skus))).all()) if skus else set()
+    return {"products": len(products), "variants": len(skus), "new": len(set(skus) - existing),
+            "update": len(set(skus) & existing),
+            "images": sum(len(p.get("media", {}).get("nodes", [])) for p in products),
+            "titles": [p.get("title", "") for p in products]}
+
+
+def package_apply(s, company_id: int, products: list[dict], save_image, take_stock: bool = False) -> dict:
+    import httpx
+    created = updated = images_ok = 0
+    with httpx.Client(timeout=40, follow_redirects=True) as c:
+        for prod in products:
+            variants = [v for v in prod.get("variants", {}).get("nodes", []) if v.get("sku")]
+            if not variants:
+                continue
+            imgs = []
+            for m in prod.get("media", {}).get("nodes", []):
+                url = ((m or {}).get("image") or {}).get("url")
+                if not url:
+                    continue
+                try:
+                    r = c.get(url)
+                    r.raise_for_status()
+                    imgs.append({"url": save_image(r.content, url.split("?")[0].rsplit("/", 1)[-1]),
+                                 "alt": m.get("alt") or prod.get("title", ""), "id": ""})
+                    images_ok += 1
+                except Exception:
+                    imgs.append({"url": url, "alt": m.get("alt") or "", "id": ""})
+            seo = prod.get("seo") or {}
+            content = {"title": prod.get("title", ""), "bullets": [], "description": prod.get("descriptionHtml") or "",
+                       "keywords": ", ".join(prod.get("tags") or []), "seo_title": seo.get("title") or "",
+                       "seo_description": seo.get("description") or "", "images": imgs}
+            parent = variants[0]["sku"] if len(variants) > 1 else ""
+            for i, v in enumerate(variants):
+                p = s.scalar(select(Product).where(Product.company_id == company_id, Product.sku == v["sku"]))
+                if p is None:
+                    p = Product(company_id=company_id, sku=v["sku"], stock=0)
+                    s.add(p)
+                    created += 1
+                else:
+                    updated += 1
+                opts = [o.get("value", "") for o in v.get("selectedOptions", []) if o.get("value") != "Default Title"]
+                p.name = prod.get("title", "")[:500]
+                p.brand = prod.get("vendor") or p.brand
+                p.group = prod.get("productType") or p.group
+                p.price = float(v.get("price") or 0)
+                p.parent_sku = parent
+                p.variant_label = " / ".join(opts) if opts else ("" if v.get("title") == "Default Title" else v.get("title", ""))
+                p.content = content
+                p.shop_visible = True
+                if i == 0 and prod.get("handle"):
+                    p.slug = prod["handle"]
+                if take_stock and v.get("inventoryQuantity") is not None:
+                    p.stock = max(int(v["inventoryQuantity"]), 0)
+            s.flush()
+    s.commit()
+    return {"created": created, "updated": updated, "images": images_ok}

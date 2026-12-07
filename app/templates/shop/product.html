@@ -18,7 +18,28 @@
     <div class="price" id="price">{{ money(item.variants[0].price) }}</div>
     <div class="tax">inkl. MwSt., zzgl. <a href="{{ base }}/seite/versand-zahlung">Versand</a></div>
     <form method="post" action="{{ base }}/warenkorb" style="margin-top:18px">
-      {% if item.variants|length > 1 %}
+      {% if item.option_values %}
+      {% set names = ["Farbe", "Größe", "Variante"] %}
+      {% for vals in item.option_values %}
+      <label for="opt{{ loop.index0 }}">{{ names[loop.index0] if loop.index0 < 3 else "Option" }}</label>
+      <select id="opt{{ loop.index0 }}" class="opt">{% for v in vals %}<option>{{ v }}</option>{% endfor %}</select>
+      {% endfor %}
+      <input type="hidden" name="sku" id="sku">
+      <p id="avail" class="muted" style="margin:8px 0 0"></p>
+      <script>
+        const vmap = {{ item.variant_map|tojson }};
+        function pick() {
+          const key = [...document.querySelectorAll('select.opt')].map(s => s.value).join(' / ');
+          const v = vmap[key], btn = document.getElementById('addbtn');
+          document.getElementById('sku').value = v ? v.sku : '';
+          if (v) document.getElementById('price').textContent = v.price;
+          const ok = v && v.available;
+          btn.disabled = !ok; btn.textContent = ok ? 'In den Warenkorb' : (v ? 'Ausverkauft' : 'Diese Kombination gibt es nicht');
+        }
+        document.querySelectorAll('select.opt').forEach(s => s.addEventListener('change', pick));
+        window.addEventListener('DOMContentLoaded', pick);
+      </script>
+      {% elif item.variants|length > 1 %}
       <label for="sku">Variante</label>
       <select name="sku" id="sku" onchange="document.getElementById('price').textContent=this.selectedOptions[0].dataset.price">
         {% for v in item.variants %}<option value="{{ v.sku }}" data-price="{{ money(v.price) }}" {{ 'disabled' if v._available is not none and v._available <= 0 }}>
@@ -27,7 +48,7 @@
       {% else %}<input type="hidden" name="sku" value="{{ item.variants[0].sku }}">{% endif %}
       <label for="qty">Menge</label>
       <input type="number" id="qty" name="qty" value="1" min="1" max="99" style="max-width:110px">
-      <p><button class="btn" style="width:100%;margin-top:14px" {{ 'disabled' if item.soldout }}>{{ 'Ausverkauft' if item.soldout else 'In den Warenkorb' }}</button></p>
+      <p><button class="btn" id="addbtn" style="width:100%;margin-top:14px" {{ 'disabled' if item.soldout }}>{{ 'Ausverkauft' if item.soldout else 'In den Warenkorb' }}</button></p>
     </form>
     {% if item.bullets %}<ul class="features">{% for b in item.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
     {% if item.description %}<div class="content">{{ item.description|safe }}</div>{% endif %}

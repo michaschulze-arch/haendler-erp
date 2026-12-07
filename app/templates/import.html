@@ -16,6 +16,29 @@
   </form>
   <p class="muted">Erkannte Spalten: {{ labels.values()|join(", ") }}. Pflicht ist nur die SKU/Artikelnummer.</p>
 </div>
+<div class="card">
+  <h3>Produktpaket mit Varianten und Bildern (JSON)</h3>
+  <p>Für komplette Produkte inkl. Varianten, Texten und Bildern, z. B. ein Export aus Shopify. Die Bilder werden auf Ihren Server geladen.
+     <strong>Vorschau zuerst, gespeichert wird erst nach Bestätigung.</strong></p>
+  <form method="post" action="/lager/paket" enctype="multipart/form-data" class="form-grid">
+    <label>Firma<select name="company_id">{% for c in companies %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+    <label>Produktpaket (.json)<input type="file" name="datei" accept=".json" required></label>
+    <div class="wide"><button class="btn-primary">Vorschau anzeigen</button></div>
+  </form>
+</div>
+{% elif step == "paket" %}
+<div class="card">
+  <h3>Produktpaket für {{ company.name }}</h3>
+  <p><strong>{{ stats.products }}</strong> Produkte mit <strong>{{ stats.variants }}</strong> Varianten
+     ({{ stats.new }} neu, {{ stats.update }} vorhanden) und {{ stats.images }} Bildern.</p>
+  <ul>{% for t in stats.titles %}<li>{{ t }}</li>{% endfor %}</ul>
+  <form method="post" action="/lager/paket/{{ token }}">
+    <input type="hidden" name="company_id" value="{{ company.id }}">
+    <p><label class="check"><input type="checkbox" name="bestand" value="ja"> Bestände aus der Datei übernehmen</label></p>
+    <p class="muted">Alle Produkte werden im eigenen Shop sichtbar geschaltet. Das Laden der Bilder kann eine Minute dauern.</p>
+    <div class="actions"><button class="btn-primary">Jetzt übernehmen</button> <a href="/lager/import">Abbrechen</a></div>
+  </form>
+</div>
 {% else %}
 <div class="card">
   <h3>Vorschau für {{ company.name }}</h3>

@@ -980,3 +980,42 @@ def listing_to_shop(listing_id: int):
         except Exception as e:
             msg = f"Fehler: {e}"
     return RedirectResponse(f"/inhalte/{listing_id}?msg=" + quote(msg), 303)
+
+
+
+@app.post("/lager/paket", response_class=HTMLResponse, dependencies=[Depends(auth)])
+async def package_upload(request: Request):
+    """Produktpaket (JSON, z. B. Shopify-Export) hochladen – Schritt 1: Vorschau."""
+    import json as _json
+    form = await request.form()
+    company_id = int(form.get("company_id"))
+    raw = await form["datei"].read()
+    try:
+        products = _json.loads(raw.decode("utf-8-sig"))
+        assert isinstance(products, list)
+    except Exception:
+        return _back("/lager/import", Exception("Die Datei ist kein gültiges Produktpaket (JSON-Liste)"))
+    token = secrets.token_hex(8)
+    IMPORT_DIR.mkdir(parents=True, exist_ok=True)
+    (IMPORT_DIR / f"{token}.json").write_bytes(raw)
+    with SessionLocal() as s:
+        stats = importer.package_preview(s, company_id, products)
+        company = s.get(Company, company_id)
+    return render(request, "import.html", step="paket", token=token, company=company, stats=stats,
+                  labels=importer.LABELS, fehler="", ok="")
+
+
+@app.post("/lager/paket/{token}", dependencies=[Depends(auth)])
+def package_apply(token: str, company_id: int = Form(...), bestand: str = Form("")):
+    import json as _json
+    if not re.fullmatch(r"[0-9a-f]{16}", token):
+        raise HTTPException(400)
+    path = IMPORT_DIR / f"{token}.json"
+    if not path.exists():
+        return _back("/lager/import", Exception("Importdatei abgelaufen, bitte erneut hochladen"))
+    products = _json.loads(path.read_bytes().decode("utf-8-sig"))
+    with SessionLocal() as s:
+        res = importer.package_apply(s, company_id, products, laden.save_image, take_stock=(bestand == "ja"))
+    path.unlink()
+    return _back("/lager/import?ok=" + quote(f"{res['created']} Artikel angelegt, {res['updated']} aktualisiert, "
+                                             f"{res['images']} Bilder auf den Server geladen – jetzt unter „Eigener Shop“ prüfen"))

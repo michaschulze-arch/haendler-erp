@@ -137,10 +137,27 @@ def group_products(products: list[Product], res: dict) -> list[dict]:
                                           if (v.content or {}).get("images")), []) or []
         for v in g["variants"]:
             v._available = None if not v.sync_stock else v.stock - res.get(v.sku, 0)
+        def size_key(label):  # Größen numerisch sortieren (36-38 vor 39-41 ...)
+            nums = [int(x) for x in re.findall(r"\d+", label)]
+            return (re.sub(r"[\d\-/ ]+", "", label), nums)
+        g["variants"].sort(key=lambda v: size_key(v.variant_label or v.sku))
+        parts = [v.variant_label.split(" / ") for v in g["variants"] if v.variant_label]
+        option_count = len(parts[0]) if parts and all(len(x) == len(parts[0]) for x in parts) else 1
+        option_values = []
+        if option_count > 1:
+            for i in range(option_count):
+                vals = []
+                for x in parts:
+                    if x[i] not in vals:
+                        vals.append(x[i])
+                option_values.append(sorted(vals, key=lambda t: ([int(n) for n in re.findall(r"\d+", t)] or [999], t)))
         prices = [float(v.price) for v in g["variants"]]
         out.append({"key": g["key"], "slug": m.slug or slugify(title), "title": title, "main": m,
                     "variants": g["variants"], "images": images, "price_from": min(prices),
-                    "price_varies": len(set(prices)) > 1, "group": m.group,
+                    "price_varies": len(set(prices)) > 1, "group": m.group, "option_values": option_values,
+                    "variant_map": {v.variant_label: {"sku": v.sku, "price": money(v.price),
+                                                      "available": v._available is None or v._available > 0}
+                                    for v in g["variants"]},
                     "bullets": c.get("bullets") or [], "description": c.get("description") or "",
                     "seo_title": c.get("seo_title") or title, "seo_description": c.get("seo_description") or "",
                     "soldout": all(v._available is not None and v._available <= 0 for v in g["variants"])})
