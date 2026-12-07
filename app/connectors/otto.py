@@ -20,12 +20,12 @@ COUNTRY = {"DEU": "DE", "AUT": "AT", "DE": "DE", "AT": "AT"}  # OTTO liefert ISO
 class OttoConnector(Connector):
     channel = "otto"
 
-    def _token(self, client) -> str:
+    def _token(self, client, scope: str | None = None) -> str:
         r = client.post(f"{BASE}/v1/token", data={
             "grant_type": "client_credentials",
             "client_id": self.cred["client_id"],
             "client_secret": self.cred["client_secret"],
-            "scope": self.cred.get("scope", "orders"),
+            "scope": scope or self.cred.get("scope", "orders"),
         })
         r.raise_for_status()
         return r.json()["access_token"]
@@ -97,3 +97,19 @@ class OttoConnector(Connector):
                             headers={"Authorization": f"Bearer {self._token(client)}"}, json=body)
             if r.status_code >= 300:
                 raise RuntimeError(f"OTTO HTTP {r.status_code}: {r.text[:500]}")
+
+    def push_stock(self, quantities, listings):
+        """Bestand über die OTTO Availability-API (noch nicht mit echtem Zugang getestet)."""
+        from datetime import datetime, timezone
+        res = {}
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        items = list(quantities.items())
+        with httpx.Client(timeout=60) as client:
+            headers = {"Authorization": f"Bearer {self._token(client, 'availability')}"}
+            for i in range(0, len(items), 200):
+                chunk = items[i:i + 200]
+                r = client.post(f"{BASE}/v1/availability/quantities", headers=headers,
+                                json=[{"lastModified": now, "quantity": int(q), "sku": s} for s, q in chunk])
+                for s, _ in chunk:
+                    res[s] = None if r.status_code < 300 else f"OTTO HTTP {r.status_code}: {r.text[:200]}"
+        return res

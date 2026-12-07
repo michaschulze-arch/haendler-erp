@@ -11,6 +11,7 @@
   <label>Marke<input name="brand" value="{{ p.brand }}"></label>
   <label>Produktgruppe<input name="group" value="{{ p.group }}" list="groups"></label>
   <label>Bestand<input name="stock" type="number" value="{{ p.stock }}"></label>
+  <label class="check" style="flex-direction:row;align-self:end"><input type="checkbox" name="sync_stock" value="ja" {{ 'checked' if p.sync_stock }}> Bestand an Kanäle melden</label>
   <label>Mindestbestand<input name="min_stock" type="number" value="{{ p.min_stock }}"></label>
   <label>Nachbestellmenge<input name="reorder_qty" type="number" value="{{ p.reorder_qty }}"></label>
   <label>Versandgewicht pro Stück (g)<input name="weight_g" type="number" value="{{ p.weight_g }}"></label>

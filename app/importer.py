@@ -144,6 +144,7 @@ def apply(s, company_id: int, recs: list[dict], overwrite_stock: bool) -> dict:
                 setattr(p, field, r[field][:500] if isinstance(r[field], str) else r[field])
         if "stock" in r and (overwrite_stock or p.id is None):
             p.stock = r["stock"]
+            p.sync_stock = True  # Bestand kommt aus einer gepflegten Quelle
         if r.get("supplier"):
             sup = suppliers.get(r["supplier"].lower())
             if sup is None:

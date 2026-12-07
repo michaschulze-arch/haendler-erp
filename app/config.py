@@ -18,6 +18,8 @@ class AccountConfig:
     dhl: str | None = None   # welches DHL-Konto für dieses Verkaufskonto (Standard)
     invoices: bool = True    # Rechnungen für dieses Konto erstellen (OTTO: aus)
     invoice_delivery: str = "keine"  # keine | email (an Kunden) | amazon_upload
+    stock_sync: str = "aus"          # aus | vorschau | an
+    stock_buffer: int = 0            # so viele Stück zurückhalten (Sicherheitspuffer)
 
 
 @dataclass
@@ -80,6 +82,8 @@ def load_config(path: str = CONFIG_PATH) -> Config:
                 name=a.get("name", a["key"]), active=a.get("active", True),
                 credentials=a.get("credentials", {}), dhl=a.get("dhl"),
                 invoices=a.get("invoices", a["channel"] != "otto"),
+                stock_sync=str(a.get("stock_sync", "aus")).lower(),
+                stock_buffer=int(a.get("stock_buffer", 0)),
                 invoice_delivery=a.get("invoice_delivery",
                                        {"amazon": "amazon_upload", "otto": "keine"}.get(a["channel"], "email")),
             ))

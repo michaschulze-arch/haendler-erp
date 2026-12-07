@@ -18,10 +18,10 @@ SCOPE = "https://api.ebay.com/oauth/api_scope/sell.fulfillment"
 class EbayConnector(Connector):
     channel = "ebay"
 
-    def _token(self, client) -> str:
+    def _token(self, client, scope: str = SCOPE) -> str:
         basic = base64.b64encode(f"{self.cred['client_id']}:{self.cred['client_secret']}".encode()).decode()
         r = client.post(TOKEN_URL, headers={"Authorization": f"Basic {basic}"}, data={
-            "grant_type": "refresh_token", "refresh_token": self.cred["refresh_token"], "scope": SCOPE})
+            "grant_type": "refresh_token", "refresh_token": self.cred["refresh_token"], "scope": scope})
         r.raise_for_status()
         return r.json()["access_token"]
 
@@ -77,3 +77,28 @@ class EbayConnector(Connector):
                                   "trackingNumber": tracking_number})
             if r.status_code >= 300:
                 raise RuntimeError(f"eBay HTTP {r.status_code}: {r.text[:500]}")
+
+    def push_stock(self, quantities, listings):
+        """Bestand über die Trading API (ReviseInventoryStatus, je 4 SKUs).
+        Voraussetzung: die eBay-Angebote sind mit SKU angelegt (Bestandsführung nach SKU)."""
+        from xml.sax.saxutils import escape
+        import re as _re
+        res = {}
+        with httpx.Client(timeout=60) as client:
+            token = self._token(client, "https://api.ebay.com/oauth/api_scope")
+            skus = list(quantities.items())
+            for i in range(0, len(skus), 4):
+                chunk = skus[i:i + 4]
+                body = ('<?xml version="1.0" encoding="utf-8"?>'
+                        '<ReviseInventoryStatusRequest xmlns="urn:ebay:apis:eBLBaseComponents">'
+                        + "".join(f"<InventoryStatus><SKU>{escape(s)}</SKU><Quantity>{int(q)}</Quantity></InventoryStatus>"
+                                  for s, q in chunk) + "</ReviseInventoryStatusRequest>")
+                r = client.post("https://api.ebay.com/ws/api.dll", content=body.encode(), headers={
+                    "X-EBAY-API-CALL-NAME": "ReviseInventoryStatus", "X-EBAY-API-SITEID": str(self.cred.get("site_id", 77)),
+                    "X-EBAY-API-COMPATIBILITY-LEVEL": "1193", "X-EBAY-API-IAF-TOKEN": token,
+                    "Content-Type": "text/xml"})
+                ack = (_re.search(r"<Ack>(\w+)</Ack>", r.text) or [None, "Failure"])[1]
+                errs = _re.findall(r"<LongMessage>(.*?)</LongMessage>", r.text)
+                for s, _ in chunk:
+                    res[s] = None if ack in ("Success", "Warning") else f"eBay: {' | '.join(errs) or r.text[:200]}"
+        return res

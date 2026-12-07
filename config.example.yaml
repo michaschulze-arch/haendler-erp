@@ -77,7 +77,9 @@ companies:
         active: false
         # dhl: muster-dhl         # optional: anderes DHL-Konto für dieses Verkaufskonto
         invoices: true             # Rechnungen erstellen (Standard: ja, bei OTTO: nein)
-        invoice_delivery: amazon_upload   # keine | email | amazon_upload              # auf true setzen, wenn Zugangsdaten eingetragen sind
+        invoice_delivery: amazon_upload   # keine | email | amazon_upload
+        stock_sync: aus            # aus | vorschau | an  (erst "vorschau" testen; vorher Bestandsabgleich in Billbee & Co. abschalten!)
+        stock_buffer: 0            # so viele Stück zurückhalten              # auf true setzen, wenn Zugangsdaten eingetragen sind
         credentials:
           client_id: "amzn1.application-oa2-client.xxxx"
           client_secret: "xxxx"

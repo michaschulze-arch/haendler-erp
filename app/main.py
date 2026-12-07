@@ -26,6 +26,7 @@ from .models import (Company, Invoice, Listing, Order, OrderItem, Product, Purch
                      SyncState)
 from . import content as inhalte
 from . import importer
+from . import stock_sync as bestand
 from . import invoicing as rechnung
 from . import purchasing as einkauf
 import re
@@ -64,6 +65,7 @@ def run_sync():
     try:
         msgs = sync_all(cfg)
         msgs += versand.report_pending(cfg)  # offene Trackingnummern melden
+        msgs += bestand.run_automatic(cfg, SessionLocal)  # Bestand an Kanäle (nur stock_sync: an)
         return msgs
     finally:
         sync_lock.release()
@@ -334,6 +336,7 @@ async def product_save(request: Request, product_id: int):
             setattr(p, field, int(f.get(field) or 0))
         p.purchase_price = float((f.get("purchase_price") or "0").replace(",", "."))
         p.supplier_id = int(f["supplier_id"]) if f.get("supplier_id") else None
+        p.sync_stock = f.get("sync_stock") == "ja"
         s.commit()
     return RedirectResponse(f"/lager/artikel/{product_id}?ok=Gespeichert", 303)
 
@@ -741,3 +744,33 @@ async def product_content_save(request: Request, product_id: int):
         n = inhalte.apply_master(s, product_id) if form.get("uebernehmen") else 0
     msg = "Stamm-Inhalt gespeichert" + (f" und als Entwurf in {n} Angebot(e) übernommen – bitte dort prüfen und übertragen" if form.get("uebernehmen") else "")
     return RedirectResponse(f"/lager/artikel/{product_id}?ok=" + quote(msg), 303)
+
+
+# ---------------- Bestandsabgleich ----------------
+
+@app.get("/bestand", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def stock_sync_page(request: Request, konto: str = "", msg: str = ""):
+    accounts = [a for a in cfg.accounts if a.channel in CONNECTORS
+                and "stock" in CONNECTORS[a.channel].capabilities()]
+    acc = next((a for a in accounts if a.key == konto), accounts[0] if accounts else None)
+    rows = []
+    if acc:
+        with SessionLocal() as s:
+            rows = bestand.plan(cfg, s, acc.key)
+            managed = s.scalar(select(func.count()).select_from(Product).where(Product.sync_stock.is_(True))) or 0
+    else:
+        managed = 0
+    return render(request, "bestand.html", accounts=accounts, acc=acc, rows=rows, msg=msg, managed=managed)
+
+
+@app.post("/bestand/senden", dependencies=[Depends(auth)])
+def stock_sync_send(konto: str = Form(...), bestaetigt: str = Form(""), alle: str = Form("")):
+    if bestaetigt != "ja":
+        msg = "Fehler: Bitte bestätigen Sie das Senden"
+    else:
+        with SessionLocal() as s:
+            try:
+                msg = bestand.push(cfg, s, konto, only_changed=not alle)
+            except Exception as e:
+                msg = f"Fehler: {e}"
+    return RedirectResponse(f"/bestand?konto={quote(konto)}&msg=" + quote(msg), 303)

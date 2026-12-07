@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Bestandsabgleich{% endblock %}
+{% block content %}
+<h1>Bestandsabgleich</h1>
+{% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') else 'ok' }}">{{ msg }}</div>{% endif %}
+<p class="muted">Gemeldet wird: Bestand − offene Bestellungen aller Kanäle − Puffer. Nur Artikel mit „Bestand an Kanäle melden“
+({{ managed }} Artikel). Automatisch nur bei Konten mit <code>stock_sync: an</code>, sonst nur über den Button unten.
+<strong>Wichtig:</strong> Den Bestandsabgleich in Billbee, JTL oder Tricoma vorher abschalten, sonst überschreiben sich die Systeme gegenseitig.</p>
+{% if not accounts %}<div class="card muted">Kein Konto mit Bestandsmeldung eingerichtet.</div>{% else %}
+<div class="pills">
+  {% for a in accounts %}<a href="?konto={{ a.key }}" class="{{ 'on' if acc and a.key == acc.key }}">{{ a.name }}
+    <span class="c">{{ {'aus': 'aus', 'vorschau': 'Vorschau', 'an': 'automatisch'}[a.stock_sync] if a.stock_sync in ['aus','vorschau','an'] else a.stock_sync }}</span></a>{% endfor %}
+</div>
+{% set changed = rows|selectattr('changed')|list %}
+<div class="card">
+  <strong>{{ acc.name }}</strong> · Modus: <strong>{{ acc.stock_sync }}</strong> · Puffer: {{ acc.stock_buffer }} ·
+  {{ rows|length }} Artikel, davon <strong>{{ changed|length }}</strong> mit Änderung
+  {% if rows %}
+  <form method="post" action="/bestand/senden" style="margin-top:12px">
+    <input type="hidden" name="konto" value="{{ acc.key }}">
+    <label class="check"><input type="checkbox" name="bestaetigt" value="ja" required> Ich habe die Mengen unten geprüft.</label>
+    <label class="check"><input type="checkbox" name="alle" value="1"> Alle senden, nicht nur Änderungen</label>
+    <p><button>Jetzt an {{ acc.name }} senden</button></p>
+  </form>
+  {% endif %}
+</div>
+<div class="table-wrap">
+<table>
+  <tr><th>SKU</th><th class="hide-m">Artikel</th><th class="num">Bestand</th><th class="num">Offen bestellt</th>
+      <th class="num">Puffer</th><th class="num">Wird gemeldet</th><th class="num">Zuletzt gemeldet</th><th>Status</th></tr>
+  {% for r in rows %}
+  <tr class="{{ 'low' if r.qty == 0 }}">
+    <td>{{ r.sku }}</td><td class="hide-m">{{ (r.name or '')[:60] }}</td>
+    <td class="num">{{ r.stock }}</td><td class="num">{{ r.reserved }}</td><td class="num">{{ r.buffer }}</td>
+    <td class="num"><strong>{{ r.qty }}</strong></td>
+    <td class="num">{{ r.last if r.last is not none and r.last >= 0 else '–' }}</td>
+    <td>{% if r.error %}<span class="err">{{ r.error[:120] }}</span>{% elif r.changed %}<span class="badge b-neu">Änderung</span>
+        {% else %}<span class="ok">aktuell</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted" style="padding:30px;text-align:center">Keine Artikel. Beim Artikel „Bestand an Kanäle melden“ anhaken oder Bestände per CSV importieren.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+{% endblock %}

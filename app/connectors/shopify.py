@@ -194,3 +194,32 @@ class ShopifyConnector(Connector):
                     break
                 cursor = data["pageInfo"]["endCursor"]
         return result
+
+    def push_stock(self, quantities, listings):
+        """Bestand je SKU (verfügbare Menge am Lagerort). Optional location_id in den Zugangsdaten."""
+        res = {}
+        with httpx.Client(timeout=60) as client:
+            loc = self.cred.get("location_id")
+            if not loc:
+                loc = self._gql(client, "{ locations(first: 1) { nodes { id } } }", {})["locations"]["nodes"][0]["id"]
+            items = []
+            for sku, qty in quantities.items():
+                q = 'query($q: String) { productVariants(first: 5, query: $q) { nodes { sku inventoryItem { id } } } }'
+                nodes = self._gql(client, q, {"q": f"sku:'{sku}'"})["productVariants"]["nodes"]
+                match = [n for n in nodes if n.get("sku") == sku]
+                if not match:
+                    res[sku] = "Shopify: SKU nicht gefunden"
+                    continue
+                for n in match:
+                    items.append((sku, n["inventoryItem"]["id"], int(qty)))
+            for i in range(0, len(items), 100):
+                chunk = items[i:i + 100]
+                m = """mutation($input: InventorySetQuantitiesInput!) {
+                  inventorySetQuantities(input: $input) { userErrors { field message } } }"""
+                out = self._gql(client, m, {"input": {
+                    "name": "available", "reason": "correction", "ignoreCompareQuantity": True,
+                    "quantities": [{"inventoryItemId": inv, "locationId": loc, "quantity": q} for _, inv, q in chunk]}})
+                errs = out["inventorySetQuantities"]["userErrors"]
+                for sku, _, _ in chunk:
+                    res[sku] = f"Shopify: {errs}" if errs else None
+        return res

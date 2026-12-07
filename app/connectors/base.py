@@ -58,6 +58,7 @@ CAPABILITY_LABELS = {
     "invoice_upload": "Rechnung hochladen",
     "listings_read": "Angebote/Inhalte abrufen",
     "listings_write": "Inhalte ändern",
+    "stock": "Bestand melden",
 }
 
 
@@ -79,7 +80,7 @@ class Connector:
         caps = []
         for name, method in [("orders", "fetch_orders"), ("shipment", "report_shipment"),
                              ("invoice_upload", "upload_invoice"), ("listings_read", "fetch_listings"),
-                             ("listings_write", "push_listing")]:
+                             ("listings_write", "push_listing"), ("stock", "push_stock")]:
             if getattr(cls, method, None) is not getattr(Connector, method, None):
                 caps.append(name)
         return caps
@@ -103,6 +104,12 @@ class Connector:
     def push_listing(self, listing, new: dict, validate_only: bool = False) -> list[str]:
         """Geänderte Inhalte übertragen. Gibt Hinweise des Kanals zurück; bei Fehlern Exception.
         validate_only=True: nur prüfen lassen, nichts ändern (wenn der Kanal das kann)."""
+        raise NotImplementedError
+
+
+    def push_stock(self, quantities: dict[str, int], listings: dict) -> dict[str, str | None]:
+        """Bestände melden. quantities: SKU -> Menge. listings: SKU -> Listing (falls bekannt).
+        Rückgabe: SKU -> None (ok) oder Fehlertext."""
         raise NotImplementedError
 
 

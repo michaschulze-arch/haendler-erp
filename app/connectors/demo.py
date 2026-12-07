@@ -48,3 +48,6 @@ class DemoConnector(Connector):
         if len(new.get("title", "")) < 10:
             raise RuntimeError("Titel zu kurz (Testregel)")
         return ["Test: geprüft" if validate_only else "Test: übertragen"]
+
+    def push_stock(self, quantities, listings):
+        return {sku: None for sku in quantities}

@@ -315,3 +315,32 @@ class AmazonConnector(Connector):
             raise RuntimeError("Amazon lehnt ab: " + " | ".join(issues or [r.text[:300]]))
         return issues or [("Amazon-Prüfung ohne Beanstandung" if validate_only
                            else "Von Amazon angenommen (Übernahme kann einige Minuten dauern)")]
+
+    def push_stock(self, quantities, listings):
+        """Bestand je SKU über die Listings Items API (fulfillment_availability, Händlerversand)."""
+        token, res = self._access_token(), {}
+        mp = self.marketplaces[0]
+        for sku, qty in quantities.items():
+            lst = listings.get(sku)
+            body = {"productType": (lst.product_type if lst and lst.product_type else "PRODUCT"),
+                    "patches": [{"op": "replace", "path": "/attributes/fulfillment_availability",
+                                 "value": [{"fulfillment_channel_code": "DEFAULT", "quantity": int(qty)}]}]}
+            for _ in range(5):
+                r = self.client.patch(
+                    f"{self.endpoint}/listings/2021-08-01/items/{self.cred['seller_id']}/{quote(sku, safe='')}",
+                    params={"marketplaceIds": mp, "issueLocale": self._lang},
+                    headers={"x-amz-access-token": token}, json=body)
+                if r.status_code != 429:
+                    break
+                time.sleep(2)
+            try:
+                b = r.json()
+            except ValueError:
+                b = {}
+            if r.status_code >= 300 or b.get("status") == "INVALID":
+                msgs = [i.get("message", "") for i in b.get("issues", [])] or [r.text[:200]]
+                res[sku] = f"Amazon: {' | '.join(msgs)}"
+            else:
+                res[sku] = None
+            time.sleep(0.25)
+        return res

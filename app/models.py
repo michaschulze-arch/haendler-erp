@@ -116,6 +116,8 @@ class Product(Base):
     reorder_qty: Mapped[int] = mapped_column(Integer, default=0)  # Nachbestellmenge
     weight_g: Mapped[int] = mapped_column(Integer, default=0)  # Versandgewicht pro Stück
     content: Mapped[dict] = mapped_column(JSON, default=dict)  # Stamm-Inhalt für alle Kanäle
+    # Nur Artikel mit gepflegtem Bestand werden an die Kanäle gemeldet (Schutz vor "0"-Meldungen)
+    sync_stock: Mapped[bool] = mapped_column(Boolean, default=False)
     group: Mapped[str] = mapped_column(String(100), default="", index=True)  # Produktgruppe
     supplier_sku: Mapped[str] = mapped_column(String(100), default="")  # Artikelnr. beim Lieferanten
     purchase_price: Mapped[float] = mapped_column(Numeric(12, 4), default=0)  # EK netto
@@ -218,4 +220,14 @@ class Listing(Base):
     raw: Mapped[dict] = mapped_column(JSON, default=dict)
     last_pulled: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_pushed: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class StockSyncState(Base):
+    """Zuletzt an ein Konto gemeldeter Bestand je SKU – es wird nur bei Änderungen gesendet."""
+    __tablename__ = "stock_sync_state"
+    account_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    sku: Mapped[str] = mapped_column(String(100), primary_key=True)
+    quantity: Mapped[int] = mapped_column(Integer)
+    pushed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)

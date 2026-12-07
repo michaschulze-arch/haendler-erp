@@ -215,6 +215,30 @@ stehen im Angebot. Amazon braucht dafür `seller_id` und die App-Rolle
 „Produktauflistung“. Bilder müssen über eine öffentliche https-Adresse
 erreichbar sein. Für eBay und OTTO ist die Inhaltspflege noch nicht eingebaut.
 
+## 8a. Bestandsabgleich an alle Kanäle
+
+Gemeldet wird pro Konto: **Bestand − offene Bestellungen aller Kanäle − Puffer**,
+mindestens 0. Bestellungen auf einem Kanal senken damit sofort den Bestand auf
+allen anderen.
+
+Sicherungen, damit nie versehentlich Angebote offline gehen:
+1. Pro Konto in `config.yaml` gilt `stock_sync: aus | vorschau | an`. Standard ist **aus**.
+2. Gemeldet werden nur Artikel mit dem Haken **„Bestand an Kanäle melden“**
+   (Artikel öffnen). Beim CSV-Import mit Bestandsspalte wird er automatisch gesetzt.
+3. Gesendet wird nur, wenn sich eine Menge geändert hat.
+
+Empfohlener Start: Konto auf `vorschau` stellen. Unter **Bestandsabgleich** die
+Mengen prüfen und einmal von Hand senden (Häkchen zur Bestätigung). Erst wenn
+alles stimmt, auf `an` stellen. Dann läuft der Abgleich nach jedem Abruf
+automatisch, also alle 10 Minuten.
+
+**Wichtig:** Schalten Sie vorher den Bestandsabgleich in Billbee, JTL und Tricoma
+für dieses Konto ab. Sonst überschreiben sich die Systeme gegenseitig.
+
+Hinweise je Kanal: Amazon braucht `seller_id`. Shopify meldet an den ersten
+Lagerort, oder an `location_id` aus den Zugangsdaten. Bei eBay müssen die
+Angebote mit SKU angelegt sein. OTTO ist noch nicht mit echtem Zugang getestet.
+
 ## 9. Neue Marktplätze, Shops und Kassensysteme anschließen
 
 Jede Schnittstelle ist eine einzelne Datei im Ordner `app/connectors/`. Die
@@ -262,6 +286,5 @@ Den Ordner `data/` (Label-PDFs und **Rechnungsarchiv**, 8 Jahre aufbewahren) unb
 ## Was als Nächstes kommt
 
 - **Stufe 5:** DATEV-Export und monatlicher Belegabruf
-- Bestandsabgleich an alle Kanäle (Bestand automatisch zu Amazon, Shopify, eBay, OTTO)
 - Inhaltspflege für eBay und OTTO, weitere Marktplätze und Kassensysteme
 - Verkäuferseitiges Prime (Amazon „Versand kaufen“)
