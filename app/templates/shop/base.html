@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+{% if description %}<meta name="description" content="{{ description }}">{% endif %}
+{% if noindex %}<meta name="robots" content="noindex">{% endif %}
+{% block head %}{% endblock %}
+<style>
+  :root { --c: {{ sh.color }}; --bg:#fafafa; --line:#e6e8eb; --text:#1d232a; --muted:#6b7480; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, sans-serif; color:var(--text); background:#fff; }
+  a { color:inherit; } img { max-width:100%; display:block; }
+  .wrap { max-width:1180px; margin:0 auto; padding:0 20px; }
+  header.top { border-bottom:1px solid var(--line); position:sticky; top:0; background:#fff; z-index:5; }
+  header.top .wrap { display:flex; align-items:center; gap:22px; height:66px; }
+  .brand { font-weight:800; font-size:20px; text-decoration:none; display:flex; align-items:center; gap:10px; }
+  .brand img { height:36px; width:auto; }
+  nav.menu { display:flex; gap:18px; flex:1; overflow-x:auto; }
+  nav.menu a { text-decoration:none; color:var(--muted); white-space:nowrap; font-weight:500; }
+  nav.menu a:hover { color:var(--text); }
+  .cart-link { text-decoration:none; font-weight:600; white-space:nowrap; }
+  .cart-link span { background:var(--c); color:#fff; border-radius:12px; padding:1px 8px; font-size:13px; margin-left:4px; }
+  main { min-height:60vh; padding:28px 0 50px; }
+  h1 { font-size:30px; line-height:1.2; margin:0 0 14px; } h2 { font-size:22px; }
+  .muted { color:var(--muted); font-size:14px; }
+  .btn { display:inline-block; background:var(--c); color:#fff; border:0; border-radius:10px; padding:13px 22px; font:inherit;
+         font-weight:700; cursor:pointer; text-decoration:none; text-align:center; }
+  .btn:hover { filter:brightness(.93); } .btn.light { background:#fff; color:var(--c); border:1px solid var(--c); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:22px; }
+  .card { text-decoration:none; display:block; }
+  .card .img { aspect-ratio:1; background:#f3f4f6; border-radius:12px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  .card .img img { width:100%; height:100%; object-fit:cover; transition:transform .3s; } .card:hover .img img { transform:scale(1.04); }
+  .card .t { margin-top:10px; font-weight:600; } .card .p { color:var(--muted); }
+  .hero { background:linear-gradient(135deg, var(--c), #111827); color:#fff; border-radius:18px; padding:46px 34px; margin-bottom:34px; }
+  .hero h1 { font-size:36px; } .hero p { font-size:18px; opacity:.9; max-width:640px; margin:0; }
+  .prod { display:grid; grid-template-columns:1.1fr 1fr; gap:42px; }
+  .gallery .main { aspect-ratio:1; background:#f3f4f6; border-radius:14px; overflow:hidden; }
+  .gallery .main img { width:100%; height:100%; object-fit:contain; }
+  .thumbs { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  .thumbs img { width:66px; height:66px; object-fit:cover; border-radius:8px; border:2px solid transparent; cursor:pointer; }
+  .thumbs img.on { border-color:var(--c); }
+  .price { font-size:28px; font-weight:800; } .tax { font-size:13px; color:var(--muted); }
+  select, input, textarea { font:inherit; padding:11px 12px; border:1px solid #cfd5dc; border-radius:9px; width:100%; background:#fff; }
+  label { display:block; font-weight:600; font-size:14px; margin:12px 0 5px; }
+  .features { padding-left:20px; } .features li { margin-bottom:6px; }
+  table.lines { width:100%; border-collapse:collapse; } table.lines td { padding:12px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  .num { text-align:right; white-space:nowrap; }
+  .box { border:1px solid var(--line); border-radius:14px; padding:22px; }
+  .err { background:#fdecea; color:#b3261e; padding:12px 16px; border-radius:10px; margin-bottom:16px; }
+  .ok { background:#e8f6ee; color:#1e7b34; padding:12px 16px; border-radius:10px; margin-bottom:16px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .pay { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:8px; display:flex; gap:10px; align-items:flex-start; cursor:pointer; }
+  .pay input { width:auto; margin-top:4px; }
+  footer.bottom { border-top:1px solid var(--line); background:var(--bg); padding:30px 0; font-size:14px; color:var(--muted); }
+  footer.bottom .wrap { display:flex; flex-wrap:wrap; gap:18px; justify-content:space-between; }
+  footer.bottom nav { display:flex; flex-wrap:wrap; gap:16px; } footer.bottom a { color:var(--muted); }
+  .content img { max-width:100%; height:auto; }
+  @media (max-width:820px) { .prod, .two { grid-template-columns:1fr; gap:22px; } .hero { padding:30px 22px; } .hero h1 { font-size:28px; } nav.menu { display:none; } }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="{{ base }}/">{% if sh.logo_url %}<img src="{{ sh.logo_url }}" alt="{{ sh.name }}">{% else %}{{ sh.name }}{% endif %}</a>
+  <nav class="menu">{% for g in menu %}<a href="{{ base }}/kategorie/{{ slugify(g) }}">{{ g }}</a>{% endfor %}</nav>
+  <a class="cart-link" href="{{ base }}/warenkorb">Warenkorb{% if cart_count %}<span>{{ cart_count }}</span>{% endif %}</a>
+</div></header>
+<main><div class="wrap">{% block content %}{% endblock %}</div></main>
+<footer class="bottom"><div class="wrap">
+  <nav>{% for slug, t in legal %}<a href="{{ base }}/seite/{{ slug }}">{{ t }}</a>{% endfor %}</nav>
+  <div>© {{ sh.name }} · Powered by <a href="{{ attribution_url }}">{{ attribution_text }}</a></div>
+</div></footer>
+</body>
+</html>

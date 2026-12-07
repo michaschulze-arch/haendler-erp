@@ -274,6 +274,46 @@ passwortgeschützt.
 Für den Reverse-Proxy (Caddy) muss nur `/sendung` öffentlich erreichbar sein.
 Alles andere ist ohnehin mit Passwort geschützt.
 
+## 8c. Eigener Shop
+
+Ein Shop gehört zu einer Firma und ist zugleich ein Verkaufskonto. Bestellungen
+erscheinen in der Bestellliste und laufen wie alle anderen durch Versand,
+Rechnung, Bestand und Buchhaltung.
+
+1. **Anlegen** in `config.yaml` bei der Firma unter `shops:`: Name, Domain, Farbe,
+   Versandländer mit Kosten und die Zahlungsarten (siehe Beispiel). Neu starten.
+2. **Eigene Domain:** Den DNS-Eintrag auf den Server legen und die Domain in Caddy
+   eintragen:
+   ```
+   www.mein-shop.de, mein-shop.de {
+       reverse_proxy 127.0.0.1:8000
+   }
+   ```
+   Über die Shop-Domain ist nur der Shop erreichbar, die Verwaltung nicht.
+   Ohne Domain gibt es eine Vorschau unter `/shop/<key>/`.
+3. **Artikel:** Unter **Eigener Shop** setzen Sie Häkchen und Preis. Texte und
+   Bilder pflegen Sie beim Artikel (Stamm-Inhalt, Bilder hochladen). Varianten wie
+   Größen entstehen, wenn mehrere Artikel dieselbe „Varianten-Gruppe“ haben.
+4. **Rechtstexte:** Impressum, AGB, Datenschutz und Widerrufsbelehrung unter
+   **Eigener Shop** eintragen. Ohne diese Texte ist Bestellen gesperrt. Bitte
+   rechtssichere Texte verwenden (Rechtstexte-Anbieter oder Anwalt).
+5. **Zahlungsarten:**
+   - `vorkasse`: Bankdaten eintragen. Sobald das Geld da ist, klicken Sie in der Bestellung auf „Zahlung eingegangen“.
+   - `paypal`: `client_id` und `secret` aus developer.paypal.com (erst `sandbox: true` testen).
+   - `stripe`: `secret_key` aus dem Stripe-Dashboard. Karte, Apple Pay, Google Pay und Klarna schalten Sie dort frei.
+   - Offene Online-Zahlungen werden alle 10 Minuten abgeglichen, nach 48 Stunden storniert.
+6. **E-Mails an Kunden:** Bestellbestätigung mit AGB und Widerrufsbelehrung, Mail
+   nach Zahlungseingang und Versandmail mit Link auf die Sendungsseite unter Ihrer
+   Shop-Domain. Dafür braucht die Firma einen Eintrag `smtp:`.
+
+**Umzug von Shopify:** Unter **Inhalte & Angebote** das Shopify-Konto abrufen, ein
+Angebot öffnen und auf **In eigenen Shop übernehmen** klicken. Übernommen werden
+Titel, Texte, Preise und Varianten, und die Bilder werden auf Ihren Server
+geladen. Die Shopify-Adresse (Handle) bleibt erhalten. Alte Links wie
+`/products/…` leiten automatisch weiter, damit Google-Platzierungen nicht
+verloren gehen. Shopify erst kündigen, wenn alle Produkte übernommen sind und
+die Domain umgestellt ist.
+
 ## 9. Neue Marktplätze, Shops und Kassensysteme anschließen
 
 Jede Schnittstelle ist eine einzelne Datei im Ordner `app/connectors/`. Die

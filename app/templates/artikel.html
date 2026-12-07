@@ -21,6 +21,11 @@
     </select></label>
   <label>Artikelnr. beim Lieferanten<input name="supplier_sku" value="{{ p.supplier_sku }}"></label>
   <label>Einkaufspreis netto (€)<input name="purchase_price" value="{{ '%.2f'|format(p.purchase_price or 0) }}"></label>
+  <label>Verkaufspreis im Shop (€, inkl. MwSt.)<input name="price" value="{{ '%.2f'|format(p.price or 0) }}"></label>
+  <label class="check" style="flex-direction:row;align-self:end"><input type="checkbox" name="shop_visible" value="ja" {{ 'checked' if p.shop_visible }}> Im eigenen Shop anzeigen</label>
+  <label>Varianten-Gruppe (SKU des Hauptartikels)<input name="parent_sku" value="{{ p.parent_sku }}" placeholder="leer = eigenständiger Artikel"></label>
+  <label>Variante, z. B. Größe<input name="variant_label" value="{{ p.variant_label }}" placeholder="z. B. 43-46"></label>
+  <label>Adresse im Shop (URL-Name)<input name="slug" value="{{ p.slug }}" placeholder="wird sonst aus dem Titel gebildet"></label>
   <div class="wide"><button class="btn-primary">Speichern</button></div>
 </form>
 
@@ -36,6 +41,15 @@
     <button name="uebernehmen" value="1">Speichern und in {{ listings|length }} Angebot(e) als Entwurf übernehmen</button>
   </div>
 </form>
+<div class="card">
+  <h3>Bilder hochladen</h3>
+  <p class="muted">Bilder werden auf Ihrem Server gespeichert und im Stamm-Inhalt ergänzt (für Shop und Kanäle nutzbar).</p>
+  <form method="post" action="/lager/artikel/{{ p.id }}/bild" enctype="multipart/form-data" class="filters">
+    <input type="file" name="datei" accept="image/*" multiple required>
+    <input name="alt" placeholder="Bildbeschreibung (optional)">
+    <button>Hochladen</button>
+  </form>
+</div>
 <div class="card">
   <h3>Verknüpfte Angebote</h3>
   {% for l in listings %}<p><a href="/inhalte/{{ l.id }}">{{ names.get(l.account_key, l.account_key) }} · {{ l.sku }}</a>

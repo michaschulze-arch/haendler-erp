@@ -94,6 +94,7 @@
   <div class="logo">{{ app_name }}</div>
   {% set p = request.url.path %}
   <a href="/" class="{{ 'on' if p == '/' }}">Übersicht</a>
+  <a href="/shops" class="{{ 'on' if p.startswith('/shops') }}">Eigener Shop</a>
   <a href="/bestellungen" class="{{ 'on' if p.startswith('/bestellung') or p.startswith('/druck') }}">Bestellungen
      {% if nav.open %}<span class="count">{{ nav.open }}</span>{% endif %}</a>
   <a href="/rechnungen" class="{{ 'on' if p.startswith('/rechnung') }}">Rechnungen</a>

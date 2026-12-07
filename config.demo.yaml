@@ -79,4 +79,23 @@ companies:
       count: 6
     invoice_delivery: keine
     stock_sync: vorschau
+  shops:
+  - key: demo-laden
+    name: Demo-Sockenladen
+    color: '#0f766e'
+    email: shop@example.com
+    shipping:
+      DE:
+        cost: 4.95
+        free_from: 50
+      AT:
+        cost: 9.95
+        free_from: 100
+    payments:
+      vorkasse:
+        holder: Muster GmbH
+        iban: DE00 1234 5678 9000 0000 00
+        bic: DEMODEXX
+        bank: Demobank
 app_name: Händler-ERP Demo
+demo: true

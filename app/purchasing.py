@@ -32,7 +32,7 @@ class PurchaseError(Exception):
 
 def _reserved(s) -> dict:
     q = (select(OrderItem.sku, Order.company_id, func.sum(OrderItem.quantity))
-         .join(Order).where(Order.status == "neu").group_by(OrderItem.sku, Order.company_id))
+         .join(Order).where(Order.status.in_(("neu", "zahlung_offen"))).group_by(OrderItem.sku, Order.company_id))
     return {(sku, cid): int(n) for sku, cid, n in s.execute(q).all()}
 
 

@@ -1,0 +1,54 @@
+{% extends "shop/base.html" %}
+{% block content %}
+<h1>Kasse</h1>
+{% if fehler %}<div class="err">{{ fehler }}</div>{% endif %}
+{% if blocked %}<div class="err">Der Shop ist noch nicht freigeschaltet.</div>{% else %}
+<form method="post" action="{{ base }}/kasse" class="prod">
+  <div>
+    <h2>Lieferadresse</h2>
+    <label>E-Mail *</label><input type="email" name="email" value="{{ f.email }}" required autocomplete="email">
+    <div class="two"><div><label>Vorname *</label><input name="vorname" value="{{ f.vorname }}" required autocomplete="given-name"></div>
+      <div><label>Nachname *</label><input name="nachname" value="{{ f.nachname }}" required autocomplete="family-name"></div></div>
+    <label>Firma</label><input name="firma" value="{{ f.firma }}" autocomplete="organization">
+    <label>Straße und Hausnummer *</label><input name="strasse" value="{{ f.strasse }}" required autocomplete="address-line1">
+    <label>Adresszusatz / Packstation-Postnummer</label><input name="zusatz" value="{{ f.zusatz }}" autocomplete="address-line2">
+    <div class="two"><div><label>PLZ *</label><input name="plz" value="{{ f.plz }}" required autocomplete="postal-code"></div>
+      <div><label>Ort *</label><input name="ort" value="{{ f.ort }}" required autocomplete="address-level2"></div></div>
+    <label>Land *</label>
+    <select name="land" id="land">{% for c in countries %}<option value="{{ c }}" {{ 'selected' if f.land == c }}>{{ {'DE':'Deutschland','AT':'Österreich','CH':'Schweiz','NL':'Niederlande','BE':'Belgien','FR':'Frankreich','IT':'Italien','LU':'Luxemburg','DK':'Dänemark','PL':'Polen'}.get(c, c) }}</option>{% endfor %}</select>
+    <label>Telefon (optional, für den Paketdienst)</label><input name="telefon" value="{{ f.telefon }}" autocomplete="tel">
+    <label>Hinweis zur Bestellung</label><textarea name="hinweis" rows="2">{{ f.hinweis }}</textarea>
+    <div style="position:absolute;left:-9999px" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off"></div>
+  </div>
+  <div>
+    <div class="box">
+      <h2 style="margin-top:0">Ihre Bestellung</h2>
+      <table class="lines">
+        {% for l in lines %}<tr><td>{{ l.qty }} × {{ l.title }}</td><td class="num">{{ money(l.total) }}</td></tr>{% endfor %}
+        <tr><td>Versand</td><td class="num" id="ship"></td></tr>
+        <tr><td><strong>Gesamt</strong> <span class="muted">inkl. MwSt.</span></td><td class="num"><strong id="total"></strong></td></tr>
+      </table>
+      <h2>Zahlungsart</h2>
+      {% for key, p in providers %}
+      <label class="pay"><input type="radio" name="zahlung" value="{{ key }}" {{ 'checked' if (f.zahlung == key) or (not f.zahlung and loop.first) }}>
+        <span><strong>{{ p.title }}</strong><br><span class="muted">{{ p.description }}</span></span></label>
+      {% endfor %}
+      <label class="pay" style="font-weight:400"><input type="checkbox" name="agb" value="ja" required>
+        <span>Ich habe die <a href="{{ base }}/seite/agb" target="_blank">AGB</a> und die
+        <a href="{{ base }}/seite/widerruf" target="_blank">Widerrufsbelehrung</a> gelesen. Hinweise zum
+        <a href="{{ base }}/seite/datenschutz" target="_blank">Datenschutz</a>.</span></label>
+      <button class="btn" style="width:100%;margin-top:10px">Zahlungspflichtig bestellen</button>
+    </div>
+  </div>
+</form>
+<script>
+  const rules = {{ ship_rules|tojson }}, sub = {{ subtotal|float }};
+  const fmt = n => n.toLocaleString('de-DE', {style:'currency', currency:'EUR'});
+  function upd() { const r = rules[document.getElementById('land').value] || {cost:0};
+    const ship = (r.free_from != null && sub >= r.free_from) ? 0 : (r.cost || 0);
+    document.getElementById('ship').textContent = ship ? fmt(ship) : 'kostenlos';
+    document.getElementById('total').textContent = fmt(sub + ship); }
+  document.getElementById('land').addEventListener('change', upd); upd();
+</script>
+{% endif %}
+{% endblock %}

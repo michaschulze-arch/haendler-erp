@@ -1,0 +1,9 @@
+{% extends "shop/base.html" %}
+{% block content %}
+<div style="max-width:800px">
+<h1>{{ page_title }}</h1>
+{% if text %}<p>{{ text }}</p>
+{% elif page and page.body %}<div class="content">{{ page.body|safe if '<' in page.body else page.body|e|replace('\n', '<br>')|safe }}</div>
+{% else %}<p class="muted">Dieser Text wird gerade erstellt.</p>{% endif %}
+</div>
+{% endblock %}

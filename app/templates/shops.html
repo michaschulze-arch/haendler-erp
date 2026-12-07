@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Shop{% endblock %}
+{% block content %}
+<h1>Eigener Shop</h1>
+{% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') else 'ok' }}">{{ msg }}</div>{% endif %}
+{% if not sh %}
+<div class="card">Noch kein Shop eingerichtet. In <code>config.yaml</code> bei der Firma unter <code>shops:</code> einen Shop anlegen (siehe Beispiel in config.example.yaml).</div>
+{% else %}
+{% if shops|length > 1 %}<div class="pills">{% for x in shops %}<a href="?shop={{ x.key }}" class="{{ 'on' if x.key == sh.key }}">{{ x.name }}</a>{% endfor %}</div>{% endif %}
+<div class="tiles">
+  <a class="tile" href="/shop/{{ sh.key }}/" target="_blank"><div class="n">Ansehen</div><div class="l">{{ sh.domain or ('Vorschau /shop/' ~ sh.key ~ '/') }}</div></a>
+  <div class="tile {{ 'warn' if not info.visible }}"><div class="n">{{ info.visible }}</div><div class="l">Artikel im Shop</div></div>
+  <a class="tile" href="/bestellungen?status=&konto={{ sh.key }}"><div class="n">{{ info.orders }}</div><div class="l">Bestellungen</div></a>
+  <div class="tile {{ 'bad' if info.missing else '' }}"><div class="n">{{ 'Gesperrt' if info.missing else 'Offen' }}</div><div class="l">{{ 'Pflichttexte fehlen' if info.missing else 'Bestellen möglich' }}</div></div>
+</div>
+{% if info.missing %}<div class="msg err">Bestellen ist erst möglich, wenn diese Texte eingetragen sind: {{ info.missing|join(', ') }}.
+Bitte rechtssichere Texte verwenden, z. B. von Händlerbund, IT-Recht Kanzlei oder Ihrem Anwalt.</div>{% endif %}
+
+<div class="card">
+  <h3>Zahlungsarten</h3>
+  <p>{% for k, p in providers.items() %}<span class="badge {{ 'b-versendet' if k in sh.payments else '' }}">{{ '✓' if k in sh.payments else '–' }} {{ p.title }}</span> {% endfor %}</p>
+  <p class="muted">Ein- und ausschalten unter <code>payments:</code> beim Shop in config.yaml (Zugangsdaten von PayPal bzw. Stripe).</p>
+</div>
+
+<div class="card">
+  <h3>Artikel im Shop</h3>
+  <p class="muted">Häkchen = im Shop sichtbar. Preis ist der Endpreis inkl. MwSt. Texte und Bilder pflegen Sie beim Artikel (Stamm-Inhalt).
+  Varianten (z. B. Größen) entstehen, wenn mehrere Artikel dieselbe „Varianten-Gruppe“ haben.</p>
+  <form method="post" action="/shops/{{ sh.key }}/sichtbar">
+  <div class="table-wrap"><table>
+    <tr><th>Im Shop</th><th>SKU</th><th>Artikel</th><th class="hide-m">Variante</th><th class="hide-m">Bilder</th><th class="num">Preis (€)</th></tr>
+    {% for p in info.products %}
+    <tr><td><input type="checkbox" name="vis_{{ p.id }}" value="ja" {{ 'checked' if p.shop_visible }}></td>
+        <td><a href="/lager/artikel/{{ p.id }}">{{ p.sku }}</a></td>
+        <td>{{ ((p.content or {}).get('title') or p.name or '')[:60] }}</td>
+        <td class="hide-m">{{ p.variant_label }}{% if p.parent_sku %}<br><span class="muted">Gruppe {{ p.parent_sku }}</span>{% endif %}</td>
+        <td class="hide-m">{{ ((p.content or {}).get('images') or [])|length }}</td>
+        <td class="num"><input name="price_{{ p.id }}" value="{{ '%.2f'|format(p.price or 0) }}" style="width:90px;text-align:right"></td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Noch keine Artikel. Unter „Inhalte & Angebote“ ein Shopify-Angebot öffnen und „In eigenen Shop übernehmen“ klicken, oder Artikel per CSV importieren.</td></tr>{% endfor %}
+  </table></div>
+  {% if info.products %}<p><button>Speichern</button></p>{% endif %}
+  </form>
+</div>
+
+<h3 style="margin-top:24px">Texte und Seiten</h3>
+{% set start = info.pages.get('start') %}
+<details class="card" open>
+  <summary><strong>Startseite (Überschrift und Text oben)</strong></summary>
+  <form method="post" action="/shops/{{ sh.key }}/seite" style="display:grid;gap:10px;margin-top:10px">
+    <input type="hidden" name="slug" value="start">
+    <input name="title" value="{{ start.title if start }}" placeholder="z. B. Socken, die bleiben">
+    <textarea name="body" rows="2" placeholder="Kurzer Text unter der Überschrift">{{ start.body if start }}</textarea>
+    <div><button>Speichern</button></div>
+  </form>
+</details>
+{% for slug, t in legal %}{% set pg = info.pages.get(slug) %}
+<details class="card">
+  <summary><strong>{{ t }}</strong> {% if pg and pg.body.strip() %}<span class="badge b-versendet">ausgefüllt</span>{% else %}<span class="badge b-storniert">fehlt</span>{% endif %}</summary>
+  <form method="post" action="/shops/{{ sh.key }}/seite" style="display:grid;gap:10px;margin-top:10px">
+    <input type="hidden" name="slug" value="{{ slug }}"><input type="hidden" name="title" value="{{ t }}">
+    <textarea name="body" rows="12" placeholder="Text einfügen (normaler Text oder HTML)">{{ pg.body if pg }}</textarea>
+    <div><button>Speichern</button> <a href="/shop/{{ sh.key }}/seite/{{ slug }}" target="_blank">ansehen</a></div>
+  </form>
+</details>
+{% endfor %}
+{% endif %}
+{% endblock %}

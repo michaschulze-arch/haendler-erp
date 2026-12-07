@@ -80,6 +80,21 @@ companies:
           country: "DEU"
           email: "versand@ihre-domain.de"
 
+    shops:                         # eigener Shop (Baukasten) – mehrere möglich
+      - key: muster-shop
+        name: Muster Shop
+        domain: ""                 # z. B. www.mein-shop.de (DNS auf den Server, in Caddy eintragen); leer = Vorschau /shop/muster-shop/
+        color: "#1f5fa8"
+        logo_url: ""
+        email: "shop@ihre-domain.de"
+        order_prefix: "S-"
+        shipping:                  # Länder, in die geliefert wird: Versandkosten und versandkostenfrei ab
+          DE: {cost: 4.95, free_from: 50}
+          AT: {cost: 9.95, free_from: 100}
+        payments:                  # Zahlungsarten: einfach Block entfernen oder hinzufügen
+          vorkasse: {holder: "Muster GmbH", iban: "DE00 0000 0000 0000 0000 00", bic: "XXXXDEXX", bank: "Musterbank"}
+          # paypal: {client_id: "xxx", secret: "xxx", sandbox: true}
+          # stripe: {secret_key: "sk_test_xxx"}   # Karte, Apple Pay, Google Pay, Klarna – Auswahl im Stripe-Dashboard
     accounts:
       - key: muster-demo          # Testkonto mit erfundenen Bestellungen, später löschen
         channel: demo

@@ -45,10 +45,10 @@ query($cursor: String) {
   products(first: 50, after: $cursor) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      id title descriptionHtml status productType tags
+      id title handle descriptionHtml status productType tags
       seo { title description }
       media(first: 30) { nodes { ... on MediaImage { id alt image { url } } } }
-      variants(first: 100) { nodes { sku price } }
+      variants(first: 100) { nodes { sku price title } }
     }
   }
 }

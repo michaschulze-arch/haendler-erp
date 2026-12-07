@@ -1,0 +1,18 @@
+{% extends "shop/base.html" %}
+{% block content %}
+<div style="max-width:640px">
+{% if o.status == "zahlung_offen" and o.payment_method != "vorkasse" %}
+  <h1>Zahlung wird geprüft …</h1>
+  <p>Wir haben Ihre Bestellung <strong>{{ o.external_id }}</strong> erhalten und warten noch auf die Bestätigung der Zahlung.
+     Sie bekommen eine E-Mail, sobald alles erledigt ist.</p>
+{% elif o.status == "storniert" %}
+  <h1>Bestellung nicht abgeschlossen</h1><p>Die Zahlung wurde nicht abgeschlossen.</p>
+{% else %}
+  <h1>Vielen Dank für Ihre Bestellung!</h1>
+  <p>Ihre Bestellnummer: <strong>{{ o.external_id }}</strong>. Eine Bestätigung ist per E-Mail an {{ o.buyer_email }} unterwegs.</p>
+  {% if bank %}<div class="box"><h2 style="margin-top:0">Bitte überweisen Sie</h2><pre style="font:inherit;white-space:pre-wrap;margin:0">{{ bank }}</pre>
+    <p class="muted">Wir versenden, sobald die Zahlung eingegangen ist.</p></div>{% endif %}
+{% endif %}
+<p style="margin-top:20px"><a class="btn light" href="{{ base }}/">Weiter einkaufen</a></p>
+</div>
+{% endblock %}

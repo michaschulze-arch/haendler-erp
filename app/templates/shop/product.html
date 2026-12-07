@@ -1,0 +1,36 @@
+{% extends "shop/base.html" %}
+{% block head %}
+<link rel="canonical" href="{{ request.url.scheme }}://{{ request.url.netloc }}{{ base }}/p/{{ item.slug }}">
+<meta property="og:title" content="{{ item.title }}">
+{% if item.images %}{% set u = item.images[0].url %}<meta property="og:image" content="{{ (request.url.scheme ~ '://' ~ request.url.netloc ~ u) if u.startswith('/') else u }}">{% endif %}
+<script type="application/ld+json">{{ jsonld|tojson }}</script>
+{% endblock %}
+{% block content %}
+<div class="prod">
+  <div class="gallery">
+    <div class="main">{% if item.images %}<img id="mainimg" src="{{ item.images[0].url }}" alt="{{ item.images[0].alt or item.title }}">{% endif %}</div>
+    {% if item.images|length > 1 %}<div class="thumbs">{% for img in item.images %}
+      <img src="{{ img.url }}" alt="{{ img.alt or item.title }}" class="{{ 'on' if loop.first }}"
+           onclick="document.getElementById('mainimg').src=this.src;document.getElementById('mainimg').alt=this.alt;document.querySelectorAll('.thumbs img').forEach(t=>t.classList.remove('on'));this.classList.add('on')">{% endfor %}</div>{% endif %}
+  </div>
+  <div>
+    <h1>{{ item.title }}</h1>
+    <div class="price" id="price">{{ money(item.variants[0].price) }}</div>
+    <div class="tax">inkl. MwSt., zzgl. <a href="{{ base }}/seite/versand-zahlung">Versand</a></div>
+    <form method="post" action="{{ base }}/warenkorb" style="margin-top:18px">
+      {% if item.variants|length > 1 %}
+      <label for="sku">Variante</label>
+      <select name="sku" id="sku" onchange="document.getElementById('price').textContent=this.selectedOptions[0].dataset.price">
+        {% for v in item.variants %}<option value="{{ v.sku }}" data-price="{{ money(v.price) }}" {{ 'disabled' if v._available is not none and v._available <= 0 }}>
+          {{ v.variant_label or v.sku }}{{ ' – ausverkauft' if v._available is not none and v._available <= 0 }}</option>{% endfor %}
+      </select>
+      {% else %}<input type="hidden" name="sku" value="{{ item.variants[0].sku }}">{% endif %}
+      <label for="qty">Menge</label>
+      <input type="number" id="qty" name="qty" value="1" min="1" max="99" style="max-width:110px">
+      <p><button class="btn" style="width:100%;margin-top:14px" {{ 'disabled' if item.soldout }}>{{ 'Ausverkauft' if item.soldout else 'In den Warenkorb' }}</button></p>
+    </form>
+    {% if item.bullets %}<ul class="features">{% for b in item.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+    {% if item.description %}<div class="content">{{ item.description|safe }}</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -67,6 +67,8 @@ class Order(Base):
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     invoice_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
     invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    payment_method: Mapped[str] = mapped_column(String(30), default="")   # paypal, stripe, vorkasse ...
+    payment_ref: Mapped[str] = mapped_column(String(200), default="")
 
     raw: Mapped[dict] = mapped_column(JSON, default=dict)  # Originaldaten zur Sicherheit
     imported_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -118,6 +120,12 @@ class Product(Base):
     content: Mapped[dict] = mapped_column(JSON, default=dict)  # Stamm-Inhalt für alle Kanäle
     # Nur Artikel mit gepflegtem Bestand werden an die Kanäle gemeldet (Schutz vor "0"-Meldungen)
     sync_stock: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Eigener Shop
+    price: Mapped[float] = mapped_column(Numeric(12, 2), default=0)        # Verkaufspreis brutto
+    shop_visible: Mapped[bool] = mapped_column(Boolean, default=False)
+    slug: Mapped[str] = mapped_column(String(200), default="", index=True)  # URL-Name, z. B. business-socken
+    parent_sku: Mapped[str] = mapped_column(String(100), default="", index=True)  # Varianten-Gruppe
+    variant_label: Mapped[str] = mapped_column(String(100), default="")     # z. B. "43-46"
     group: Mapped[str] = mapped_column(String(100), default="", index=True)  # Produktgruppe
     supplier_sku: Mapped[str] = mapped_column(String(100), default="")  # Artikelnr. beim Lieferanten
     purchase_price: Mapped[float] = mapped_column(Numeric(12, 4), default=0)  # EK netto
@@ -231,3 +239,12 @@ class StockSyncState(Base):
     quantity: Mapped[int] = mapped_column(Integer)
     pushed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ShopPage(Base):
+    """Seiten und Texte eines Shops (Impressum, AGB, Startseite ...), im Admin bearbeitbar."""
+    __tablename__ = "shop_pages"
+    shop_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(100), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    body: Mapped[str] = mapped_column(Text, default="")

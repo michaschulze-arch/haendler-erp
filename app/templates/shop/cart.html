@@ -1,0 +1,23 @@
+{% extends "shop/base.html" %}
+{% block content %}
+<h1>Warenkorb</h1>
+{% if blocked %}<div class="err">Der Shop ist noch nicht freigeschaltet – Bestellungen sind in Kürze möglich.</div>{% endif %}
+{% if lines %}
+<form method="post" action="{{ base }}/warenkorb">
+<table class="lines">
+  {% for l in lines %}
+  <tr><td style="width:70px">{% if l.image %}<img src="{{ l.image }}" alt="" style="width:60px;height:60px;object-fit:cover;border-radius:8px">{% endif %}</td>
+      <td>{{ l.title }}<br><span class="muted">{{ money(l.p.price) }}</span></td>
+      <td style="width:90px"><input type="number" name="qty_{{ l.p.sku }}" value="{{ l.qty }}" min="0" max="99"></td>
+      <td class="num">{{ money(l.total) }}</td></tr>
+  {% endfor %}
+  <tr><td></td><td>Zwischensumme</td><td></td><td class="num"><strong>{{ money(subtotal) }}</strong></td></tr>
+  {% if ship is not none %}<tr><td></td><td class="muted">Versand nach Deutschland</td><td></td><td class="num muted">{{ money(ship) if ship else 'kostenlos' }}</td></tr>{% endif %}
+</table>
+<div style="display:flex;gap:12px;justify-content:space-between;margin-top:18px;flex-wrap:wrap">
+  <button class="btn light">Aktualisieren</button>
+  {% if not blocked %}<a class="btn" href="{{ base }}/kasse">Zur Kasse</a>{% endif %}
+</div>
+</form>
+{% else %}<p>Ihr Warenkorb ist leer.</p><a class="btn" href="{{ base }}/">Weiter einkaufen</a>{% endif %}
+{% endblock %}

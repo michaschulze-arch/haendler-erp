@@ -32,6 +32,14 @@
   </div>
 </div>
 
+{% if row.channel == "shopify" %}
+<div class="card">
+  <h3>Weg von Shopify</h3>
+  <p class="muted">Übernimmt Titel, Texte, Bilder (werden auf Ihren Server geladen), Preise und Varianten in Ihre Artikel und
+  zeigt sie im eigenen Shop an. Die Shopify-Adresse wird übernommen; alte Links leiten automatisch weiter.</p>
+  <form method="post" action="/inhalte/{{ row.id }}/in-shop"><button class="btn-light">In eigenen Shop übernehmen</button></form>
+</div>
+{% endif %}
 {% if row.draft %}
 <div class="card">
   <h3>Prüfen und übertragen</h3>

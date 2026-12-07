@@ -1,0 +1,15 @@
+{% extends "shop/base.html" %}
+{% block content %}
+{% if start and (start.title or start.body) %}
+<section class="hero"><h1>{{ start.title or sh.name }}</h1>{% if start.body %}<p>{{ start.body }}</p>{% endif %}</section>
+{% elif heading %}<h1>{{ heading }}</h1>{% else %}<h1>{{ sh.name }}</h1>{% endif %}
+<div class="grid">
+  {% for i in items %}
+  <a class="card" href="{{ base }}/p/{{ i.slug }}">
+    <div class="img">{% if i.images %}<img src="{{ i.images[0].url }}" alt="{{ i.images[0].alt or i.title }}" loading="lazy">{% endif %}</div>
+    <div class="t">{{ i.title }}</div>
+    <div class="p">{{ 'ab ' if i.price_varies }}{{ money(i.price_from) }}{% if i.soldout %} · ausverkauft{% endif %}</div>
+  </a>
+  {% else %}<p class="muted">Hier erscheinen bald unsere Produkte.</p>{% endfor %}
+</div>
+{% endblock %}

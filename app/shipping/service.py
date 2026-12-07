@@ -18,7 +18,7 @@ log = logging.getLogger("versand")
 DATA_DIR = Path(os.environ.get("DATA_DIR", "./data"))
 LABEL_DIR = DATA_DIR / "labels"
 BATCH_DIR = DATA_DIR / "druck"
-REPORTABLE = {"amazon", "shopify", "ebay", "otto", "demo"}
+REPORTABLE = {"amazon", "shopify", "ebay", "otto", "demo", "shop"}
 
 # zum Testen ohne DHL-Zugang austauschbar
 dhl_transport = None
@@ -137,8 +137,11 @@ def merge_pdfs(paths: list[Path]) -> Path | None:
 
 def _public_tracking_url(cfg: Config, o) -> str:
     """Eigene Sendungsseite (mit Link auf testament.net), sonst direkt DHL."""
+    from ..tracking import token
+    sh = next((x for x in cfg.shops if x.key == o.account_key and x.domain), None)
+    if sh:  # Shop-Kunden landen auf der Sendungsseite der Shop-Domain
+        return f"https://{sh.domain}/sendung/{token(cfg.secret, o.id)}"
     if cfg.public_url:
-        from ..tracking import token
         return f"{cfg.public_url}/sendung/{token(cfg.secret, o.id)}"
     return tracking_url(o.tracking_number)
 
@@ -159,9 +162,13 @@ def report_pending(cfg: Config) -> list[str]:
                 continue  # beim Marktplatz storniert -> nicht als versendet melden
             dhl = next((d for d in cfg.dhl_accounts if d.key == o.dhl_account), None)
             try:
-                get_connector(acc.channel, acc.credentials).report_shipment(
-                    o, o.tracking_number, o.label_created_at or datetime.utcnow(), "DHL",
-                    _public_tracking_url(cfg, o), dhl.shipper if dhl else {})
+                if acc.channel == "shop":
+                    from ..shop import send_shipping_mail
+                    send_shipping_mail(cfg, o, _public_tracking_url(cfg, o))
+                else:
+                    get_connector(acc.channel, acc.credentials).report_shipment(
+                        o, o.tracking_number, o.label_created_at or datetime.utcnow(), "DHL",
+                        _public_tracking_url(cfg, o), dhl.shipper if dhl else {})
                 o.tracking_reported, o.status, o.shipped_at, o.last_error = \
                     True, "versendet", datetime.utcnow(), None
                 msgs.append(f"{o.external_id}: gemeldet")

@@ -166,3 +166,52 @@ def apply_master(s, product_id: int) -> int:
         save_draft(s, row.id, base)
         n += 1
     return n
+
+
+def import_to_products(s, listing_id: int, save_image) -> str:
+    """Angebot (z. B. aus Shopify) in die eigenen Artikel übernehmen – für den eigenen Shop.
+    Bilder werden auf den eigenen Server geladen, damit sie nach einer Kündigung erhalten bleiben."""
+    import httpx
+
+    row = s.get(Listing, listing_id)
+    live = {**EMPTY, **(row.live or {})}
+    variants = (row.raw or {}).get("variants", {}).get("nodes") if isinstance(row.raw, dict) else None
+    if not variants:
+        variants = [{"sku": sku, "price": row.price, "title": ""} for sku in (row.skus or [row.sku]) if sku]
+    variants = [v for v in variants if v.get("sku")]
+    if not variants:
+        raise ContentError("Angebot hat keine SKU – bitte im Kanal eine Artikelnummer vergeben")
+    images = []
+    with httpx.Client(timeout=30, follow_redirects=True) as c:
+        for img in live.get("images", []):
+            try:
+                r = c.get(img["url"])
+                r.raise_for_status()
+                name = img["url"].split("?")[0].rsplit("/", 1)[-1] or "bild.jpg"
+                images.append({"url": save_image(r.content, name), "alt": img.get("alt", ""), "id": ""})
+            except Exception:
+                images.append({"url": img["url"], "alt": img.get("alt", ""), "id": ""})
+    content = {k: live.get(k) for k in ("title", "bullets", "description", "keywords", "seo_title", "seo_description")}
+    content["images"] = images
+    parent = variants[0]["sku"] if len(variants) > 1 else ""
+    handle = (row.raw or {}).get("handle", "") if isinstance(row.raw, dict) else ""
+    created = 0
+    for v in variants:
+        p = s.scalar(select(Product).where(Product.company_id == row.company_id, Product.sku == v["sku"]))
+        if p is None:
+            p = Product(company_id=row.company_id, sku=v["sku"])
+            s.add(p)
+            created += 1
+        p.name = live.get("title") or p.name
+        p.price = float(v.get("price") or row.price or 0)
+        p.parent_sku = parent
+        label = v.get("title") or ""
+        p.variant_label = "" if label in ("Default Title", live.get("title")) else label
+        p.group = p.group or row.product_type
+        p.content = content
+        p.shop_visible = True
+        if handle and (v["sku"] == (parent or v["sku"])):
+            p.slug = handle
+    s.commit()
+    return (f"{len(variants)} Variante(n) in den eigenen Shop übernommen ({created} neu), "
+            f"{sum(1 for i in images if i['url'].startswith('/media/'))} Bild(er) gesichert")

@@ -53,6 +53,21 @@ class CompanyConfig:
 
 
 @dataclass
+class ShopConfig:
+    key: str
+    company: str
+    name: str
+    domain: str = ""            # z. B. www.mein-shop.de (leer = nur Vorschau unter /shop/<key>/)
+    color: str = "#1f5fa8"
+    logo_url: str = ""
+    email: str = ""             # Absender/Antwortadresse für Kundenmails
+    order_prefix: str = "S-"
+    shipping: dict = field(default_factory=lambda: {"DE": {"cost": 4.95, "free_from": 50.0}})
+    payments: dict = field(default_factory=dict)   # {paypal: {...}, stripe: {...}, vorkasse: {...}}
+    groups_menu: list = field(default_factory=list)  # Produktgruppen im Menü (leer = alle)
+
+
+@dataclass
 class Config:
     companies: list[CompanyConfig]
     accounts: list[AccountConfig]
@@ -60,6 +75,8 @@ class Config:
     web_user: str
     web_password: str
     app_name: str = "Händler-ERP"
+    shops: list = field(default_factory=list)
+    demo: bool = False
     public_url: str = ""          # öffentliche Adresse, z. B. https://erp.ihre-domain.de (für Sendungsverfolgung)
     secret: str = ""              # geheimer Schlüssel für Sendungs-Links
     sync_interval_minutes: int = 10
@@ -75,8 +92,14 @@ def load_config(path: str = CONFIG_PATH) -> Config:
                                email=c.get("email", ""), smtp=c.get("smtp", {}),
                                invoice=c.get("invoice", {}), datev=c.get("datev", {}))
                  for c in data["companies"]]
-    accounts, dhl_accounts = [], []
+    accounts, dhl_accounts, shops = [], [], []
     for c in data["companies"]:
+        for sh in c.get("shops", []):
+            shops.append(ShopConfig(company=c["key"], **sh))
+            # jeder Shop ist zugleich ein Verkaufskonto -> Versand, Rechnung, Buchhaltung wie gewohnt
+            accounts.append(AccountConfig(key=sh["key"], company=c["key"], channel="shop", name=sh["name"],
+                                          invoices=True, invoice_delivery="email",
+                                          dhl=sh.get("dhl"), stock_sync="aus"))
         for d in c.get("dhl", []):
             dhl_accounts.append(DhlAccountConfig(company=c["key"], **d))
         for a in c.get("accounts", []):
@@ -96,9 +119,10 @@ def load_config(path: str = CONFIG_PATH) -> Config:
         raise ValueError(f"Konto-Kurznamen doppelt vergeben: {dupes}")
     web = data.get("web", {})
     return Config(
-        companies=companies, accounts=accounts, dhl_accounts=dhl_accounts,
+        companies=companies, accounts=accounts, dhl_accounts=dhl_accounts, shops=shops,
         web_user=web.get("user", "admin"), web_password=web["password"],
         app_name=data.get("app_name", "Händler-ERP"),
+        demo=bool(data.get("demo", False)),
         public_url=str(data.get("public_url", "")).rstrip("/"),
         secret=str(data.get("secret") or web["password"]),
         sync_interval_minutes=data.get("sync_interval_minutes", 10),

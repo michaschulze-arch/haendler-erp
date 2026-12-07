@@ -4,12 +4,18 @@
 
 *English summary below.*
 
-![Übersicht](docs/screenshots/uebersicht.png)
+![Eigener Shop](docs/screenshots/shop.png)
+
+**Ein Produkt anlegen – und selbst aussuchen, wo es verkauft wird:** im eigenen Shop, bei Amazon, eBay, OTTO oder Shopify. Bestellungen, Versand, Bestand, Rechnungen und Buchhaltung laufen für alle Kanäle an einer Stelle.
+
+> **Ohne Technikkenntnisse starten:** Den [Einrichtungs-Prompt](PROMPT.md) in einen KI-Assistenten kopieren – er führt Sie durch die Einrichtung und schreibt die Konfiguration.
 
 ## Funktionen
 
 | Bereich | Was es kann |
 |---|---|
+| **Eigener Shop** | Startseite, Kategorien, Produktseiten mit Varianten, Warenkorb, Kasse; eigene Domain; SEO (Sitemap, strukturierte Produktdaten); Umzug von Shopify mit Bildern und Weiterleitungen |
+| **Zahlungsarten** | Vorkasse, PayPal, Stripe (Karte, Apple Pay, Google Pay, Klarna) – frei wählbar, neue Anbieter als eine Datei in `app/payments/` |
 | **Bestellungen** | Automatischer Abruf von Amazon (SP-API), eBay, OTTO, Shopify inkl. Shopify POS; erkennt Bestellungen, die andere Systeme schon versendet haben |
 | **DHL-Versand** | Labels im Sammeldruck, mehrere DHL-Konten je Firma, Packstation/Postfiliale, Storno, Trackingnummer automatisch an die Marktplätze |
 | **Sendungsverfolgung** | Öffentliche, mobile Sendungsseite für Endkunden (Bestellnummer + PLZ oder signierter Link) |
@@ -22,6 +28,9 @@
 | **Erweiterbar** | Neuer Marktplatz oder Kassensystem = eine Datei in `app/connectors/` ([Vorlage](app/connectors/_vorlage.py)) |
 
 <table><tr>
+<td><img src="docs/screenshots/uebersicht.png" alt="Übersicht"></td>
+<td><img src="docs/screenshots/shop-produkt.png" alt="Produktseite im eigenen Shop"></td>
+</tr><tr>
 <td><img src="docs/screenshots/bestellungen.png" alt="Bestellungen mit Sammeldruck"></td>
 <td><img src="docs/screenshots/inhalte.png" alt="Inhalte bearbeiten"></td>
 </tr><tr>
@@ -37,7 +46,7 @@ echo "DB_PASSWORD=$(openssl rand -hex 16)" > .env
 ERP_CONFIG=config.demo.yaml docker compose up -d --build
 ```
 
-Dann `http://localhost:8000` öffnen, Login **demo / demo**. Die Demo nutzt erfundene Bestellungen und Muster-Labels – keine echten Zugangsdaten nötig.
+Dann `http://localhost:8000` öffnen, Login **demo / demo**. Den Demo-Shop sehen Sie unter `http://localhost:8000/shop/demo-laden/`. Die Demo nutzt erfundene Bestellungen und Muster-Labels – keine echten Zugangsdaten nötig.
 
 ## Echtbetrieb
 
@@ -52,7 +61,7 @@ Tests: `pip install -r requirements.txt pytest && pytest`
 
 ## English
 
-**Händler-ERP** is a self-hosted, open-source order and inventory management system for German online merchants: order import from Amazon, eBay, OTTO and Shopify, DHL label printing with automatic tracking upload, stock sync across channels, purchasing, GoBD-compliant invoices with embedded e-invoices (ZUGFeRD/Factur-X), DATEV export, and listing content editing (titles, bullet points, images, alt texts). Multi-company. The UI is in German. New marketplaces can be added with a single connector file. Try the demo with the commands above (login `demo` / `demo`).
+**Händler-ERP** is a self-hosted, open-source commerce system for German merchants: your own web shop (PayPal, Stripe, bank transfer) plus order import from Amazon, eBay, OTTO and Shopify, DHL label printing with automatic tracking upload, stock sync across channels, purchasing, GoBD-compliant invoices with embedded e-invoices (ZUGFeRD/Factur-X), DATEV export, and listing content editing (titles, bullet points, images, alt texts). Multi-company. The UI is in German. New marketplaces can be added with a single connector file. Try the demo with the commands above (login `demo` / `demo`).
 
 ## Mitmachen
 

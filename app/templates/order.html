@@ -37,6 +37,10 @@
       <form method="post" action="/bestellung/{{ o.id }}/storno" class="inline"
             onsubmit="return confirm('Label bei DHL stornieren?')"><button class="btn-danger">Label stornieren</button></form>
       {% endif %}
+    {% elif o.status == "zahlung_offen" %}
+      <p>Zahlung noch offen ({{ o.payment_method }}).</p>
+      <form method="post" action="/bestellung/{{ o.id }}/bezahlt" onsubmit="return confirm('Zahlungseingang bestätigen? Der Kunde bekommt eine Bestätigung.')">
+        <button>Zahlung eingegangen</button></form>
     {% elif o.status == "neu" %}
       {% if dhl_accounts %}
       <form method="post" action="/bestellung/{{ o.id }}/label" style="margin-top:8px; display:grid; gap:6px">

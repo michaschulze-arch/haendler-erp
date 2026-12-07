@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
@@ -22,7 +22,7 @@ from sqlalchemy.orm import selectinload
 from .config import dhl_for_account, load_config
 from .db import SessionLocal, init_db
 from .connectors import CAPABILITY_LABELS, CONNECTORS
-from .models import (Company, Invoice, Listing, Order, OrderItem, Product, PurchaseOrder, Supplier,
+from .models import (Company, Invoice, Listing, Order, ShopPage, OrderItem, Product, PurchaseOrder, Supplier,
                      SyncState)
 from . import content as inhalte
 from . import accounting as buchhaltung
@@ -55,10 +55,11 @@ templates.env.filters["lokal"] = lokal
 scheduler = BackgroundScheduler(timezone="Europe/Berlin")
 sync_lock = threading.Lock()
 
-OPEN_STATUSES = ("neu",)
+OPEN_STATUSES = ("neu", "zahlung_offen")
 IMPORT_DIR = versand.DATA_DIR / "import"
 STATUS_LABELS = {"neu": "Offen", "label_erstellt": "Label erstellt", "versendet": "Versendet",
-                 "storniert": "Storniert", "fba": "Versand durch Amazon", "laden": "Im Laden verkauft"}
+                 "storniert": "Storniert", "fba": "Versand durch Amazon", "laden": "Im Laden verkauft",
+                 "zahlung_offen": "Zahlung offen"}
 
 
 def run_sync():
@@ -68,6 +69,7 @@ def run_sync():
         msgs = sync_all(cfg)
         msgs += versand.report_pending(cfg)  # offene Trackingnummern melden
         msgs += bestand.run_automatic(cfg, SessionLocal)  # Bestand an Kanäle (nur stock_sync: an)
+        laden.check_pending_payments()  # offene Shop-Zahlungen abgleichen
         return msgs
     finally:
         sync_lock.release()
@@ -80,12 +82,41 @@ async def lifespan(app):
     scheduler.add_job(run_sync, "interval", minutes=cfg.sync_interval_minutes,
                       id="sync", max_instances=1, coalesce=True)
     scheduler.start()
-    threading.Thread(target=run_sync, daemon=True).start()  # direkt beim Start einmal abrufen
+    def first_run():
+        run_sync()
+        laden.seed_demo()
+    threading.Thread(target=first_run, daemon=True).start()  # direkt beim Start einmal abrufen
     yield
     scheduler.shutdown()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
+from . import shop as laden  # noqa: E402
+
+MEDIA_DIR = versand.DATA_DIR / "media"
+laden.setup(cfg, templates, MEDIA_DIR, ("https://testament.net", "testament.net"))
+app.include_router(laden.router)
+
+
+@app.middleware("http")
+async def shop_domains(request: Request, call_next):
+    """Aufrufe über eine Shop-Domain landen im Shop; die Verwaltung ist dort nicht erreichbar."""
+    sh = laden.shop_for_host(request.headers.get("host", ""))
+    path = request.scope["path"]
+    if sh and not path.startswith(("/media/", "/sendung")):
+        request.scope["path"] = f"/shop/{sh.key}" + (path if path != "" else "/")
+        request.scope["shop_host"] = True
+    return await call_next(request)
+
+
+@app.get("/media/{name}")
+def media(name: str):
+    if not re.fullmatch(r"[0-9a-f]{24}\.(jpg|jpeg|png|webp|gif)", name):
+        raise HTTPException(404)
+    path = MEDIA_DIR / name
+    if not path.exists():
+        raise HTTPException(404)
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 security = HTTPBasic()
 
 
@@ -341,6 +372,11 @@ async def product_save(request: Request, product_id: int):
         p.purchase_price = float((f.get("purchase_price") or "0").replace(",", "."))
         p.supplier_id = int(f["supplier_id"]) if f.get("supplier_id") else None
         p.sync_stock = f.get("sync_stock") == "ja"
+        p.shop_visible = f.get("shop_visible") == "ja"
+        p.price = float((f.get("price") or "0").replace(",", "."))
+        p.parent_sku = (f.get("parent_sku") or "").strip()
+        p.variant_label = (f.get("variant_label") or "").strip()
+        p.slug = laden.slugify(f.get("slug") or "") if f.get("slug") else ""
         s.commit()
     return RedirectResponse(f"/lager/artikel/{product_id}?ok=Gespeichert", 303)
 
@@ -856,3 +892,91 @@ def tracking_direct(request: Request, tok: str):
 @app.get("/robots.txt", response_class=Response)
 def robots():
     return Response("User-agent: *\nAllow: /sendung$\nDisallow: /\n", media_type="text/plain")
+
+
+# ---------------- Shop-Verwaltung ----------------
+
+@app.post("/lager/artikel/{product_id}/bild", dependencies=[Depends(auth)])
+async def product_image_upload(product_id: int, datei: list[UploadFile] = File(...), alt: str = Form("")):
+    added = 0
+    with SessionLocal() as s:
+        p = s.get(Product, product_id)
+        content = dict(p.content or {})
+        images = list(content.get("images") or [])
+        for f in datei:
+            data = await f.read()
+            if not data:
+                continue
+            try:
+                url = laden.save_image(data, f.filename or "bild.jpg")
+            except ValueError as e:
+                return RedirectResponse(f"/lager/artikel/{product_id}?ok=" + quote(f"Fehler: {e}"), 303)
+            images.append({"url": url, "alt": alt.strip(), "id": ""})
+            added += 1
+        content["images"] = images
+        p.content = content
+        s.commit()
+    return RedirectResponse(f"/lager/artikel/{product_id}?ok=" + quote(f"{added} Bild(er) hochgeladen"), 303)
+
+
+@app.get("/shops", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def shops_admin(request: Request, shop: str = "", msg: str = ""):
+    sh = next((x for x in cfg.shops if x.key == shop), cfg.shops[0] if cfg.shops else None)
+    info = {}
+    if sh:
+        with SessionLocal() as s:
+            pg = laden.pages(s, sh)
+            company = s.scalar(select(Company).where(Company.key == sh.company))
+            products = s.scalars(select(Product).where(Product.company_id == company.id)
+                                 .order_by(Product.parent_sku, Product.sku)).all()
+            info = {"pages": pg, "missing": laden.missing_legal(s, sh), "products": products,
+                    "visible": sum(1 for p in products if p.shop_visible and float(p.price or 0) > 0),
+                    "orders": s.scalar(select(func.count()).select_from(Order).where(Order.account_key == sh.key)) or 0}
+    from .payments import PROVIDERS as pay
+    return render(request, "shops.html", shops=cfg.shops, sh=sh, info=info, msg=msg, legal=laden.LEGAL,
+                  providers=pay)
+
+
+@app.post("/shops/{key}/seite", dependencies=[Depends(auth)])
+def shop_page_save(key: str, slug: str = Form(...), title: str = Form(""), body: str = Form("")):
+    laden.shop_by_key(key)
+    with SessionLocal() as s:
+        pg = s.get(ShopPage, (key, slug)) or ShopPage(shop_key=key, slug=slug)
+        pg.title, pg.body = title.strip(), body
+        s.add(pg)
+        s.commit()
+    return RedirectResponse(f"/shops?shop={key}&msg=" + quote("Gespeichert"), 303)
+
+
+@app.post("/shops/{key}/sichtbar", dependencies=[Depends(auth)])
+async def shop_visibility(request: Request, key: str):
+    """Häkchen und Preise für mehrere Artikel auf einmal speichern."""
+    form = await request.form()
+    sh = laden.shop_by_key(key)
+    with SessionLocal() as s:
+        company = s.scalar(select(Company).where(Company.key == sh.company))
+        for p in s.scalars(select(Product).where(Product.company_id == company.id)).all():
+            if f"price_{p.id}" in form:
+                p.shop_visible = form.get(f"vis_{p.id}") == "ja"
+                try:
+                    p.price = float((form.get(f"price_{p.id}") or "0").replace(",", "."))
+                except ValueError:
+                    pass
+        s.commit()
+    return RedirectResponse(f"/shops?shop={key}&msg=" + quote("Artikel gespeichert"), 303)
+
+
+@app.post("/bestellung/{order_id}/bezahlt", dependencies=[Depends(auth)])
+def order_mark_paid(order_id: int):
+    laden.mark_paid(order_id)
+    return RedirectResponse(f"/bestellung/{order_id}", 303)
+
+
+@app.post("/inhalte/{listing_id}/in-shop", dependencies=[Depends(auth)])
+def listing_to_shop(listing_id: int):
+    with SessionLocal() as s:
+        try:
+            msg = inhalte.import_to_products(s, listing_id, laden.save_image)
+        except Exception as e:
+            msg = f"Fehler: {e}"
+    return RedirectResponse(f"/inhalte/{listing_id}?msg=" + quote(msg), 303)
