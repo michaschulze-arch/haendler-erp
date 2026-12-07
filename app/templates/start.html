@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Übersicht – {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Übersicht</h1>
+{% for e in sync_errors %}
+<div class="msg err">Abruf {{ e.account_key }} fehlgeschlagen: {{ e.last_error[:200] }} – <a href="/abruf">Details</a></div>
+{% endfor %}
+<div class="tiles">
+  <a class="tile {{ 'warn' if stats.open }}" href="/bestellungen?status=neu"><div class="n">{{ stats.open }}</div><div class="l">Offene Bestellungen</div></a>
+  <a class="tile" href="/bestellungen?status=label_erstellt"><div class="n">{{ stats.labels }}</div><div class="l">Label erstellt, Meldung ausstehend</div></a>
+  <a class="tile" href="/bestellungen?status=versendet"><div class="n">{{ stats.shipped_today }}</div><div class="l">Heute versendet</div></a>
+  <a class="tile {{ 'bad' if stats.errors }}" href="/bestellungen?status=fehler"><div class="n">{{ stats.errors }}</div><div class="l">Bestellungen mit Fehler</div></a>
+  <a class="tile {{ 'warn' if nav.low }}" href="/einkauf"><div class="n">{{ nav.low }}</div><div class="l">Artikel nachbestellen</div></a>
+  <a class="tile" href="/einkauf"><div class="n">{{ nav.drafts }}</div><div class="l">Bestellentwürfe an Lieferanten</div></a>
+</div>
+{% if stats.prime %}<div class="msg err">{{ stats.prime }} offene Prime-Bestellung(en) – bitte über Amazon „Versand kaufen“ verschicken.</div>{% endif %}
+<div class="grid">
+  <div class="card">
+    <h3>Offene Bestellungen nach Konto</h3>
+    {% if by_account %}
+    <table>
+      {% for key, n in by_account %}
+      <tr class="click" onclick="location='/bestellungen?status=neu&konto={{ key }}'">
+        <td>{{ names[key].name if key in names else key }}<br><span class="muted">{{ company_names.get(names[key].company, "") if key in names }}</span></td>
+        <td class="num"><strong>{{ n }}</strong></td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted">Alles versendet.</p>{% endif %}
+    {% if oldest %}<p class="muted">Älteste offene Bestellung: {{ oldest|lokal }}</p>{% endif %}
+  </div>
+  <div class="card">
+    <h3>So geht's</h3>
+    <ol style="margin:0; padding-left:20px">
+      <li><a href="/bestellungen">Bestellungen</a> öffnen, alle oder einzelne anhaken</li>
+      <li><strong>DHL-Labels erstellen</strong> klicken und die PDF drucken</li>
+      <li>Fertig: Die Trackingnummern gehen automatisch an die Marktplätze</li>
+    </ol>
+  </div>
+</div>
+{% endblock %}

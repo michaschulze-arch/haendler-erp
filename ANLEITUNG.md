@@ -1,0 +1,267 @@
+# Händler-ERP – Anleitung: Bestellungen, Versand, Inhalte, Lager, Einkauf und Rechnungen
+
+Ruft alle 10 Minuten die Bestellungen aller Firmen und Konten ab (Amazon, Shopify,
+eBay, OTTO) und zeigt sie in einer Weboberfläche. Dazu gibt es ein erstes Lager:
+Artikel werden automatisch angelegt, Sie können Bestand, Mindestbestand,
+Nachbestellmenge und Lieferant eintragen.
+
+Stufe 2: DHL-Labels (mehrere DHL-Konten, pro Firma getrennt), Sammeldruck als
+eine PDF, Storno, und automatische Meldung der Trackingnummer an Amazon, eBay,
+OTTO und Shopify.
+
+**Parallelbetrieb:** Solange Sie keine Labels in der neuen Software erstellen,
+ändert sie bei den Marktplätzen nichts. Bestellungen, die Billbee oder Tricoma
+schon versendet haben, erkennt sie beim Abruf und setzt sie auf „Versendet“.
+Damit wird nichts doppelt verschickt.
+
+## 1. Server vorbereiten (einmalig)
+
+Voraussetzung: Linux-Server (Ubuntu/Debian) mit SSH-Zugang.
+
+```bash
+# Docker installieren
+curl -fsSL https://get.docker.com | sh
+
+# Projekt hochladen (vom Mac aus, im Ordner mit der ZIP-Datei)
+scp haendler-erp.zip root@IHR-SERVER:/opt/
+ssh root@IHR-SERVER
+cd /opt && apt install -y unzip && unzip haendler-erp.zip && cd haendler-erp
+```
+
+## 2. Einrichten
+
+```bash
+cp .env.example .env
+nano .env                    # DB_PASSWORD auf ein langes Zufallspasswort setzen
+
+cp config.example.yaml config.yaml
+nano config.yaml             # Web-Passwort ändern, Konten eintragen
+chmod 600 config.yaml .env
+
+docker compose up -d --build
+docker compose logs -f app   # Protokoll ansehen (Strg+C beendet nur die Anzeige)
+```
+
+Die Oberfläche läuft dann auf dem Server unter `http://127.0.0.1:8000`.
+
+## 3. Von außen erreichbar machen (mit HTTPS)
+
+Legen Sie eine Subdomain an, z. B. `erp.ihre-domain.de`, die per DNS-A-Eintrag
+auf die IP Ihres Servers zeigt. Dann:
+
+```bash
+apt install -y caddy
+echo 'erp.ihre-domain.de {
+    reverse_proxy 127.0.0.1:8000
+}' > /etc/caddy/Caddyfile
+systemctl reload caddy
+```
+
+Caddy holt das HTTPS-Zertifikat automatisch. Anmeldung mit Benutzer und
+Passwort aus `config.yaml`.
+
+## 4. Konten eintragen
+
+In `config.yaml` gibt es pro Firma eine Liste `accounts`. Jedes Konto bekommt
+einen eindeutigen Kurznamen (`key`). Neue Konten zuerst mit `active: false`
+eintragen, Zugangsdaten ergänzen, dann auf `true` setzen und neu starten:
+
+```bash
+docker compose restart app
+```
+
+Unter **Abruf** sehen Sie für jedes Konto, ob es geklappt hat, oder die
+Fehlermeldung.
+
+### Amazon (pro Verkäuferkonto)
+1. Seller Central → Apps und Services → **Apps entwickeln**. Beim ersten Mal
+   das Entwicklerprofil ausfüllen und „private Entwicklung für eigenes Konto“ wählen.
+2. Rollen anfordern: **Bestellungen** (Inventory and Order Tracking) und
+   **Direkt-an-Verbraucher-Versand** (für Namen und Adressen, nötig für DHL-Labels).
+   Die Freigabe dauert einige Tage.
+3. App anlegen → **LWA-Anmeldedaten** zeigen `client_id` und `client_secret`.
+4. Bei der App **Autorisieren** klicken → ergibt den `refresh_token`.
+
+Bei mehreren Amazon-Konten wiederholen Sie Schritt 4 in jedem Konto oder legen
+dort jeweils eine eigene App an.
+
+### Shopify
+Shop-Admin → Einstellungen → Apps → **Apps entwickeln** → App erstellen →
+Admin-API-Rechte: `read_orders`, `write_orders`, `read_merchant_managed_fulfillment_orders`,
+`write_merchant_managed_fulfillment_orders` → installieren → Token `shpat_...`
+kopieren (wird nur einmal angezeigt).
+
+### eBay
+developer.ebay.com → Konto anlegen → **Production Keyset** (`client_id`,
+`client_secret`) → „User Tokens“ → OAuth-Token für Ihr Verkäuferkonto erzeugen
+→ `refresh_token` (18 Monate gültig).
+
+### OTTO
+OTTO-Partner-Portal → Schnittstellen/API → Zugangsdaten anlegen. **Hinweis:**
+Dieser Teil ist noch nicht mit echtem Zugang getestet. Schicken Sie mir beim
+ersten Test die Fehlermeldung von der Seite „Abruf“, dann passe ich ihn an.
+
+## 5. DHL einrichten (pro DHL-Konto)
+
+1. **developer.dhl.com**: Konto anlegen → „Create App“ → API **Parcel DE Shipping
+   (Post & Parcel Germany)** hinzufügen. Ein **API-Key** reicht für alle Ihre
+   DHL-Konten.
+2. **Testen ohne Kosten:** In `config.yaml` steht beim DHL-Konto `sandbox: true`
+   mit den Testzugangsdaten von DHL. Nur den API-Key eintragen, dann können Sie
+   Labels zum Ausprobieren erstellen. Diese Labels sind ungültig und kosten nichts.
+3. **Echtbetrieb:** Im DHL Geschäftskundenportal (geschaeftskunden.dhl.de) unter
+   Benutzerverwaltung einen **Systembenutzer** anlegen. Dessen Name und Passwort
+   kommen in `user`/`password`. Die **Abrechnungsnummern** (14-stellig, je Produkt)
+   finden Sie unter Vertragsdaten. Dann `sandbox: false` setzen.
+4. Absenderadresse (`shipper`) pro Konto eintragen.
+5. Für jedes weitere DHL-Konto einen weiteren Eintrag unter `dhl:` bei der
+   passenden Firma anlegen. Standard ist das erste DHL-Konto der Firma. Mit
+   `dhl: <key>` beim Verkaufskonto legen Sie ein anderes fest.
+
+### So läuft der Versand
+
+1. **Bestellungen → Offen:** Bestellungen anhaken → **DHL-Labels für Auswahl erstellen**.
+2. Es öffnet sich eine Seite mit **einer PDF für alle Labels** zum Drucken.
+   Bestellungen mit Fehlern, etwa einer falschen PLZ, stehen darunter mit der
+   Meldung von DHL. Adresse korrigieren Sie in der Bestellung, dort das Label
+   einzeln erstellen (mit Wahl von DHL-Konto, Produkt und Gewicht).
+3. Der Bestand wird beim Erstellen des Labels abgebucht und beim Storno zurückgebucht.
+4. Beim nächsten Abruf (höchstens 10 Minuten) wird die Trackingnummer an den
+   Marktplatz gemeldet. Die Bestellung steht dann auf **Versendet**. Ein Label
+   lässt sich nur stornieren, solange es noch nicht gemeldet ist.
+5. **Gewicht:** Unter **Lager** pro Artikel das Versandgewicht in Gramm eintragen.
+   Fehlt es, nimmt die Software `default_weight_g` aus der config.
+6. **Packstation und Postfiliale** werden erkannt, wenn die Adresse z. B.
+   „Packstation 123“ und die Postnummer enthält.
+
+**Hinweis Amazon Prime (verkäuferseitig):** Diese Bestellungen müssen über
+Amazons „Versand kaufen“ laufen. Die Software zeigt sie mit „Prime“ an. Bitte
+dafür weiter den bisherigen Weg nutzen, bis wir das einbauen.
+
+## 6. Artikel, Lieferanten und Einkauf
+
+**Artikel übernehmen:** Unter **Artikel & Lager → Artikel importieren** eine CSV
+hochladen. Das kann ein Export aus Billbee, JTL, Tricoma oder Shopify sein, oder
+eine Lieferantenliste. Die Spalten werden an der Überschrift erkannt: SKU,
+Bezeichnung, EAN, Marke, Produktgruppe, Bestand, Mindestbestand,
+Nachbestellmenge, Gewicht, Lieferant, Lieferanten-Artikelnummer und
+Einkaufspreis. Sie sehen zuerst eine **Vorschau**. Gespeichert wird erst nach
+„Jetzt übernehmen“. Den Bestand vorhandener Artikel überschreibt der Import nur,
+wenn Sie das ausdrücklich anhaken. Unbekannte Lieferanten legt er automatisch an.
+
+**Lieferanten:** Beliebig viele, jeweils mit Bestell-E-Mail und Lieferzeit.
+
+**Einkauf – es wird nie automatisch bestellt:**
+1. Unter **Einkauf** stehen die Bestellvorschläge: Artikel, bei denen
+   verfügbarer Bestand plus schon bestellte Menge den Mindestbestand erreicht,
+   gruppiert nach Firma und Lieferant.
+2. **Entwurf anlegen** erzeugt nur einen Entwurf. Mengen ändern, Artikel
+   hinzufügen, Hinweis schreiben, PDF-Vorschau ansehen.
+3. **Prüfen und senden** zeigt eine Bestätigungsseite mit Empfänger und allen
+   Positionen. Erst wenn Sie das Häkchen setzen und auf „Jetzt senden“ klicken,
+   geht die Bestellung als E-Mail mit PDF raus (deutsch/englisch, mit Ihrer
+   und der Lieferanten-Artikelnummer). Sie bekommen eine Kopie.
+4. Wenn die Ware kommt: in der Bestellung **Wareneingang buchen**. Der Bestand
+   steigt, Teillieferungen gehen auch.
+
+Für den Mailversand pro Firma `email`, `address` und `smtp` in `config.yaml`
+eintragen (siehe Beispiel).
+
+## 7. Rechnungen
+
+- Pro Verkaufskonto in `config.yaml`: `invoices: true/false`. Standard ist ja,
+  bei OTTO nein. `invoice_delivery` legt fest, wie die Rechnung zum Kunden kommt:
+  `amazon_upload` (Standard bei Amazon), `email` (Standard bei Shops und eBay)
+  oder `keine`.
+- Pro Firma unter `invoice:` die Pflichtangaben eintragen: Adresse, USt-IdNr.,
+  Steuernummer, Fußzeile mit Geschäftsführer, HRB und Bank.
+- Rechnungen erstellen Sie in der Bestellung oder für mehrere Bestellungen auf
+  einmal (anhaken → „Rechnungen erstellen“). Mit `invoice_on_label: true` entsteht
+  die Rechnung automatisch mit dem DHL-Label, mit `invoice_auto_deliver: true`
+  wird sie danach automatisch zugestellt.
+- **Nummern:** fortlaufend pro Firma und Jahr, z. B. RE-SCHU-2026-00001.
+- **Steuer:** Deutschland 19 %. EU-Privatkunden zahlen den Steuersatz des
+  Lieferlandes (OSS, abschaltbar mit `oss: false`). Für Lieferungen außerhalb der
+  EU gibt es eine steuerfreie Ausfuhrlieferung mit Hinweis. Versandkosten und
+  Rabatte ergeben sich aus der Bestellsumme.
+- **E-Rechnung:** Jedes PDF enthält die E-Rechnung im Format ZUGFeRD/Factur-X
+  (EN 16931). Damit ist die E-Rechnungspflicht für Geschäftskunden abgedeckt.
+- **Unveränderbar (GoBD):** Rechnungen werden schreibgeschützt mit Prüfsumme
+  archiviert und nie geändert oder gelöscht. Bei Fehlern unter **Rechnungen →
+  Stornieren** eine Rechnungskorrektur erstellen (RK-…), danach eine neue Rechnung.
+- **Amazon-Upload** braucht in der SP-API-App die Rolle „Steuerrechnungen“
+  (Tax Invoicing). Er ist noch nicht mit echtem Zugang getestet.
+- **Bitte vor dem Echtbetrieb** eine Probe-Rechnung mit Ihrem Steuerbüro abstimmen.
+
+## 8. Inhalte & Angebote (Titel, Bullet Points, Bilder, Bildbeschreibungen)
+
+1. **Inhalte & Angebote → Jetzt abrufen** liest alle Angebote eines Kontos. Bei
+   Amazon sind das Titel, Bullet Points, Beschreibung, Keywords und Bilder. Bei
+   Shopify sind es Titel, Beschreibung, SEO-Texte, Bilder und Bildbeschreibungen.
+2. Angebot öffnen: links bearbeiten, rechts sehen Sie den aktuellen Stand beim
+   Kanal. Zeichengrenzen werden live gezählt.
+3. **Entwurf speichern** ändert noch nichts beim Kanal.
+4. **Prüfen lassen**: Die Software prüft Zeichengrenzen und Bildadressen. Bei
+   Amazon kommt eine Vorabprüfung durch Amazon dazu, ohne dass etwas geändert wird.
+5. **Jetzt übertragen** erst nach Häkchen zur Bestätigung.
+6. **Stamm-Inhalt:** Beim Artikel (Artikel & Lager → Artikel öffnen) pflegen Sie
+   Texte und Bilder einmal und übernehmen sie als Entwurf in alle verknüpften
+   Angebote. Jeder Kanal bekommt nur die Felder, die er kennt. Prüfen und
+   übertragen Sie danach je Angebot.
+
+Hinweise: Amazon übernimmt Änderungen nur, wenn Sie für das Produkt
+Markeninhaber sind oder Amazon Ihren Beitrag akzeptiert. Die Meldungen von Amazon
+stehen im Angebot. Amazon braucht dafür `seller_id` und die App-Rolle
+„Produktauflistung“. Bilder müssen über eine öffentliche https-Adresse
+erreichbar sein. Für eBay und OTTO ist die Inhaltspflege noch nicht eingebaut.
+
+## 9. Neue Marktplätze, Shops und Kassensysteme anschließen
+
+Jede Schnittstelle ist eine einzelne Datei im Ordner `app/connectors/`. Die
+Software findet neue Dateien automatisch und erkennt, was der Kanal kann
+(Bestellungen, Versandmeldung, Rechnungs-Upload, Inhalte lesen/ändern). Unter
+**Abruf & Konten** steht das pro Konto. Für einen neuen Kanal (z. B. Kaufland,
+Zalando, WooCommerce oder ein Kassensystem):
+
+1. `app/connectors/_vorlage.py` kopieren, z. B. nach `kaufland.py`.
+2. `channel` setzen und die Methoden ausfüllen, die der Kanal kann.
+3. In `config.yaml` ein Konto mit `channel: kaufland` eintragen und neu starten.
+
+Datenbank und Oberfläche müssen dafür nicht angepasst werden.
+
+**Stationärer Handel:** Verkäufe über Shopify POS kommen schon heute mit dem
+Shopify-Abruf herein. Sie stehen unter „Im Laden verkauft“, ohne Versand, und
+der Bestand ist reserviert. Andere Kassensysteme (z. B. SumUp, ready2order,
+Lightspeed) lassen sich über denselben Weg anschließen. Die Kasse selbst mit
+TSE bleibt dabei das zertifizierte Kassensystem.
+
+## 10. Zugangsdaten
+
+Tragen Sie alle Zugangsdaten **nur in `config.yaml` auf Ihrem Server** ein.
+Schicken Sie Passwörter, Tokens oder API-Keys nicht per Chat oder E-Mail. Wenn
+etwas nicht klappt, reicht die Fehlermeldung von der Seite **Abruf** oder aus der
+Bestellung.
+
+## 11. Updates einspielen
+
+Neue Version entpacken (config.yaml und .env bleiben erhalten), dann:
+
+```bash
+docker compose up -d --build
+```
+
+## 12. Datensicherung
+
+```bash
+docker compose exec db pg_dump -U erp erp | gzip > /root/erp-$(date +%F).sql.gz
+```
+
+Am besten täglich per Cronjob und zusätzlich außerhalb des Servers speichern.
+Den Ordner `data/` (Label-PDFs und **Rechnungsarchiv**, 8 Jahre aufbewahren) unbedingt mitsichern.
+
+## Was als Nächstes kommt
+
+- **Stufe 5:** DATEV-Export und monatlicher Belegabruf
+- Bestandsabgleich an alle Kanäle (Bestand automatisch zu Amazon, Shopify, eBay, OTTO)
+- Inhaltspflege für eBay und OTTO, weitere Marktplätze und Kassensysteme
+- Verkäuferseitiges Prime (Amazon „Versand kaufen“)

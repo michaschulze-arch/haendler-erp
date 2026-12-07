@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Lieferanten{% endblock %}
+{% block content %}
+<h1>Lieferanten</h1>
+<div class="card">
+  <h3>Neuen Lieferanten anlegen</h3>
+  <form method="post" class="form-grid">
+    <label>Name<input name="name" required placeholder="Name des Lieferanten"></label>
+    <label>Bestell-E-Mail<input name="email" type="email"></label>
+    <label>Ansprechpartner<input name="contact"></label>
+    <label>Lieferzeit (Tage)<input name="lead_time_days" type="number" value="30"></label>
+    <div class="wide"><button class="btn-primary">Anlegen</button></div>
+  </form>
+</div>
+{% for s in suppliers %}
+<details class="card">
+  <summary><strong>{{ s.name }}</strong> <span class="muted">· {{ s.email or "keine E-Mail" }} · {{ counts.get(s.id, 0) }} Artikel ·
+    <a href="/lager?supplier={{ s.id }}">Artikel ansehen</a></span></summary>
+  <form method="post" class="form-grid" style="margin-top:12px">
+    <input type="hidden" name="supplier_id" value="{{ s.id }}">
+    <label>Name<input name="name" value="{{ s.name }}" required></label>
+    <label>Bestell-E-Mail<input name="email" type="email" value="{{ s.email }}"></label>
+    <label>Ansprechpartner<input name="contact" value="{{ s.contact }}"></label>
+    <label>Lieferzeit (Tage)<input name="lead_time_days" type="number" value="{{ s.lead_time_days }}"></label>
+    <label class="wide">Notiz<textarea name="note" rows="2">{{ s.note }}</textarea></label>
+    <div class="wide"><button class="btn-primary">Speichern</button></div>
+  </form>
+</details>
+{% else %}<div class="card muted">Noch keine Lieferanten. Sie werden auch beim Artikel-Import automatisch angelegt.</div>{% endfor %}
+{% endblock %}

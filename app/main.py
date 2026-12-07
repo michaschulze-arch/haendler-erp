@@ -1,0 +1,743 @@
+"""Weboberfläche + automatischer Abruf im Hintergrund.
+
+Copyright (C) 2026 – Lizenz: GNU AGPL v3 mit Zusatzbedingungen nach § 7(b),
+siehe LICENSE und ZUSATZBEDINGUNGEN.md.
+"""
+import logging
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+import secrets
+import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
+
+from .config import dhl_for_account, load_config
+from .db import SessionLocal, init_db
+from .connectors import CAPABILITY_LABELS, CONNECTORS
+from .models import (Company, Invoice, Listing, Order, OrderItem, Product, PurchaseOrder, Supplier,
+                     SyncState)
+from . import content as inhalte
+from . import importer
+from . import invoicing as rechnung
+from . import purchasing as einkauf
+import re
+from fastapi.responses import Response
+from .shipping import service as versand
+from .shipping.dhl import PRODUCTS
+from .sync import ensure_companies, sync_all
+from urllib.parse import quote
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+cfg = load_config()
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def lokal(dt, fmt="%d.%m.%Y %H:%M"):
+    """Datenbank speichert UTC -> Anzeige in deutscher Zeit."""
+    if not dt:
+        return ""
+    return dt.replace(tzinfo=timezone.utc).astimezone(BERLIN).strftime(fmt)
+
+
+templates.env.filters["lokal"] = lokal
+scheduler = BackgroundScheduler(timezone="Europe/Berlin")
+sync_lock = threading.Lock()
+
+OPEN_STATUSES = ("neu",)
+IMPORT_DIR = versand.DATA_DIR / "import"
+STATUS_LABELS = {"neu": "Offen", "label_erstellt": "Label erstellt", "versendet": "Versendet",
+                 "storniert": "Storniert", "fba": "Versand durch Amazon", "laden": "Im Laden verkauft"}
+
+
+def run_sync():
+    if not sync_lock.acquire(blocking=False):
+        return ["Abruf läuft bereits"]
+    try:
+        msgs = sync_all(cfg)
+        msgs += versand.report_pending(cfg)  # offene Trackingnummern melden
+        return msgs
+    finally:
+        sync_lock.release()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    init_db()
+    ensure_companies(cfg)
+    scheduler.add_job(run_sync, "interval", minutes=cfg.sync_interval_minutes,
+                      id="sync", max_instances=1, coalesce=True)
+    scheduler.start()
+    threading.Thread(target=run_sync, daemon=True).start()  # direkt beim Start einmal abrufen
+    yield
+    scheduler.shutdown()
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
+security = HTTPBasic()
+
+
+def auth(c: HTTPBasicCredentials = Depends(security)):
+    ok_user = secrets.compare_digest(c.username.encode(), cfg.web_user.encode())
+    ok_pw = secrets.compare_digest(c.password.encode(), cfg.web_password.encode())
+    if not (ok_user and ok_pw):
+        raise HTTPException(401, headers={"WWW-Authenticate": "Basic"})
+
+
+def nav_counts() -> dict:
+    with SessionLocal() as s:
+        return {
+            "open": s.scalar(select(func.count()).where(Order.status == "neu")) or 0,
+            "low": sum(len(g["lines"]) for g in einkauf.suggestions(s)),
+            "drafts": s.scalar(select(func.count()).select_from(PurchaseOrder)
+                               .where(PurchaseOrder.status == "entwurf")) or 0,
+            "sync_errors": s.scalar(select(func.count()).select_from(SyncState)
+                                    .where(SyncState.last_error.is_not(None))) or 0,
+        }
+
+
+# Pflichthinweis nach § 7(b) AGPL – siehe ZUSATZBEDINGUNGEN.md. Darf nicht entfernt werden.
+ATTRIBUTION_URL = "https://testament.net"
+ATTRIBUTION_TEXT = "testament.net"
+
+
+def render(request, name, **ctx):
+    ctx["nav"] = nav_counts()
+    ctx["app_name"] = cfg.app_name
+    ctx["attribution_url"], ctx["attribution_text"] = ATTRIBUTION_URL, ATTRIBUTION_TEXT
+    ctx["status_labels"] = STATUS_LABELS
+    ctx["po_labels"] = einkauf.PO_LABELS
+    return templates.TemplateResponse(request, name, ctx)
+
+
+@app.get("/", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def dashboard(request: Request):
+    today = datetime.now(BERLIN).replace(hour=0, minute=0, second=0, microsecond=0)
+    today_utc = today.astimezone(timezone.utc).replace(tzinfo=None)
+    with SessionLocal() as s:
+        stats = {
+            "open": s.scalar(select(func.count()).where(Order.status == "neu")) or 0,
+            "labels": s.scalar(select(func.count()).where(Order.status == "label_erstellt")) or 0,
+            "shipped_today": s.scalar(select(func.count()).where(Order.shipped_at >= today_utc)) or 0,
+            "errors": s.scalar(select(func.count()).where(Order.status.in_(["neu", "label_erstellt"]),
+                                                          Order.last_error.is_not(None))) or 0,
+            "prime": s.scalar(select(func.count()).where(Order.status == "neu", Order.is_prime.is_(True))) or 0,
+        }
+        by_account = s.execute(select(Order.account_key, func.count()).where(Order.status == "neu")
+                               .group_by(Order.account_key)).all()
+        oldest = s.scalar(select(func.min(Order.order_date)).where(Order.status == "neu"))
+        sync_errors = s.scalars(select(SyncState).where(SyncState.last_error.is_not(None))).all()
+    names = {a.key: a for a in cfg.accounts}
+    return render(request, "start.html", stats=stats, oldest=oldest, sync_errors=sync_errors,
+                  by_account=sorted(by_account, key=lambda r: -r[1]), names=names,
+                  company_names={c.key: c.name for c in cfg.companies})
+
+
+@app.get("/bestellungen", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def orders(request: Request, company: str = "", channel: str = "", status: str = "neu",
+           q: str = "", page: int = 1, konto: str = ""):
+    per_page = 100
+    with SessionLocal() as s:
+        stmt = select(Order).options(selectinload(Order.items), selectinload(Order.company))
+        if company:
+            stmt = stmt.join(Company).where(Company.key == company)
+        if channel:
+            stmt = stmt.where(Order.channel == channel)
+        if status == "fehler":
+            stmt = stmt.where(Order.status.in_(["neu", "label_erstellt"]), Order.last_error.is_not(None))
+        elif status:
+            stmt = stmt.where(Order.status == status)
+        if konto:
+            stmt = stmt.where(Order.account_key == konto)
+        if q:
+            like = f"%{q}%"
+            stmt = stmt.where(Order.external_id.ilike(like) | Order.ship_name.ilike(like)
+                              | Order.buyer_name.ilike(like))
+        total = s.scalar(select(func.count()).select_from(stmt.subquery()))
+        rows = s.scalars(stmt.order_by(Order.order_date.desc())
+                         .offset((page - 1) * per_page).limit(per_page)).all()
+        counts = dict(s.execute(select(Order.status, func.count()).group_by(Order.status)).all())
+        counts["fehler"] = s.scalar(select(func.count()).where(
+            Order.status.in_(["neu", "label_erstellt"]), Order.last_error.is_not(None))) or 0
+        companies = s.scalars(select(Company).order_by(Company.name)).all()
+    channels = sorted({a.channel for a in cfg.accounts})
+    return render(request, "orders.html", orders=rows, total=total, page=page, per_page=per_page,
+                  counts=counts, companies=companies, channels=channels,
+                  f={"company": company, "channel": channel, "status": status, "q": q, "konto": konto})
+
+
+@app.get("/bestellung/{order_id}", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def order_detail(request: Request, order_id: int):
+    with SessionLocal() as s:
+        o = s.scalar(select(Order).options(selectinload(Order.items), selectinload(Order.company))
+                     .where(Order.id == order_id))
+        if not o:
+            raise HTTPException(404)
+    account = next((a for a in cfg.accounts if a.key == o.account_key), None)
+    company_key = account.company if account else None
+    dhl_accounts = [d for d in cfg.dhl_accounts if d.company == company_key] or cfg.dhl_accounts
+    default_dhl = dhl_for_account(cfg, o.account_key)
+    weight = product = None
+    if default_dhl:
+        with SessionLocal() as s:
+            o2 = s.scalar(select(Order).options(selectinload(Order.items)).where(Order.id == order_id))
+            weight = versand.order_weight(s, o2, default_dhl)
+        product = default_dhl.product_domestic if o.ship_country == "DE" else default_dhl.product_international
+    with SessionLocal() as s:
+        invoices = s.scalars(select(Invoice).where(Invoice.order_id == order_id)
+                             .order_by(Invoice.id)).all()
+    return render(request, "order.html", o=o, account=account, dhl_accounts=dhl_accounts,
+                  default_dhl=default_dhl, weight=weight, product=product, products=PRODUCTS,
+                  invoices=invoices)
+
+
+@app.post("/bestellung/{order_id}/status", dependencies=[Depends(auth)])
+def set_status(order_id: int, status: str = Form(...)):
+    if status not in STATUS_LABELS:
+        raise HTTPException(400)
+    with SessionLocal() as s:
+        o = s.get(Order, order_id)
+        o.status = status
+        s.commit()
+    return RedirectResponse(f"/bestellung/{order_id}", 303)
+
+
+@app.post("/bestellung/{order_id}/label", dependencies=[Depends(auth)])
+def label_single(order_id: int, dhl_key: str = Form(""), product: str = Form(""),
+                 weight_g: int = Form(0)):
+    try:
+        versand.create_label(cfg, order_id, dhl_key or None, product or None, weight_g or None)
+    except Exception:
+        pass  # Fehler steht an der Bestellung
+    return RedirectResponse(f"/bestellung/{order_id}", 303)
+
+
+@app.post("/bestellung/{order_id}/storno", dependencies=[Depends(auth)])
+def label_cancel(order_id: int):
+    try:
+        versand.cancel_label(cfg, order_id)
+    except Exception as e:
+        with SessionLocal() as s:
+            s.get(Order, order_id).last_error = f"Storno: {e}"[:2000]
+            s.commit()
+    return RedirectResponse(f"/bestellung/{order_id}", 303)
+
+
+@app.get("/bestellung/{order_id}/label.pdf", dependencies=[Depends(auth)])
+def label_pdf(order_id: int):
+    with SessionLocal() as s:
+        o = s.get(Order, order_id)
+    if not o or not o.label_path or not Path(o.label_path).exists():
+        raise HTTPException(404)
+    return FileResponse(o.label_path, media_type="application/pdf")
+
+
+@app.post("/labels", dependencies=[Depends(auth)])
+def labels_batch(order_ids: list[int] = Form(default=[])):
+    pdf, errors = versand.create_labels_batch(cfg, order_ids)
+    url = "/druck?anzahl=" + str(len(order_ids) - len(errors))
+    if pdf:
+        url += "&datei=" + quote(pdf.name)
+    return RedirectResponse(url, 303)
+
+
+@app.get("/druck", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def print_page(request: Request, datei: str = "", anzahl: int = 0):
+    with SessionLocal() as s:
+        failed = s.scalars(select(Order).where(Order.status == "neu", Order.last_error.is_not(None))
+                           .order_by(Order.order_date)).all()
+    return render(request, "druck.html", datei=datei, anzahl=anzahl, failed=failed)
+
+
+@app.get("/druck/{name}", dependencies=[Depends(auth)])
+def print_file(name: str):
+    path = (versand.BATCH_DIR / name).resolve()
+    if path.parent != versand.BATCH_DIR.resolve() or not path.exists():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="application/pdf")
+
+
+@app.post("/versandmeldung", dependencies=[Depends(auth)])
+def report_now():
+    msgs = versand.report_pending(cfg) or ["Nichts zu melden"]
+    return RedirectResponse("/abruf?msg=" + quote(" | ".join(msgs)[:1500]), 303)
+
+
+@app.get("/lager", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def stock(request: Request, company: str = "", only_low: bool = False, group: str = "",
+          q: str = "", supplier: str = ""):
+    with SessionLocal() as s:
+        reserved_q = (select(OrderItem.sku, Order.company_id, func.sum(OrderItem.quantity))
+                      .join(Order).where(Order.status.in_(OPEN_STATUSES))
+                      .group_by(OrderItem.sku, Order.company_id))
+        reserved = {(sku, cid): int(n) for sku, cid, n in s.execute(reserved_q).all()}
+        stmt = select(Product).options(selectinload(Product.supplier)).join(Company)
+        if company:
+            stmt = stmt.where(Company.key == company)
+        if group:
+            stmt = stmt.where(Product.group == group)
+        if supplier:
+            stmt = stmt.where(Product.supplier_id == int(supplier))
+        if q:
+            like = f"%{q}%"
+            stmt = stmt.where(Product.sku.ilike(like) | Product.name.ilike(like) | Product.ean.ilike(like))
+        products = s.scalars(stmt.order_by(Product.sku)).all()
+        groups = [g for g in s.scalars(select(Product.group).distinct().order_by(Product.group)).all() if g]
+        companies = {c.id: c for c in s.scalars(select(Company)).all()}
+        suppliers = s.scalars(select(Supplier).order_by(Supplier.name)).all()
+    rows = []
+    for p in products:
+        r = reserved.get((p.sku, p.company_id), 0)
+        avail = p.stock - r
+        low = p.min_stock > 0 and avail <= p.min_stock
+        if only_low and not low:
+            continue
+        rows.append({"p": p, "reserved": r, "available": avail, "low": low,
+                     "company": companies[p.company_id]})
+    return render(request, "stock.html", rows=rows, companies=list(companies.values()),
+                  suppliers=suppliers, groups=groups,
+                  f={"company": company, "only_low": only_low, "group": group, "q": q,
+                     "supplier": supplier})
+
+
+@app.get("/lager/artikel/{product_id}", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def product_edit(request: Request, product_id: int, ok: str = ""):
+    with SessionLocal() as s:
+        p = s.scalar(select(Product).options(selectinload(Product.supplier)).where(Product.id == product_id))
+        if not p:
+            raise HTTPException(404)
+        company = s.get(Company, p.company_id)
+        suppliers = s.scalars(select(Supplier).order_by(Supplier.name)).all()
+        listings = inhalte.listings_for_product(s, p)
+    names = {a.key: a.name for a in cfg.accounts}
+    master = {**inhalte.EMPTY, **(p.content or {})}
+    return render(request, "artikel.html", p=p, company=company, suppliers=suppliers, ok=ok,
+                  listings=listings, names=names, master=master)
+
+
+@app.post("/lager/artikel/{product_id}", dependencies=[Depends(auth)])
+async def product_save(request: Request, product_id: int):
+    f = await request.form()
+    with SessionLocal() as s:
+        p = s.get(Product, product_id)
+        for field in ("name", "ean", "brand", "group", "supplier_sku"):
+            setattr(p, field, (f.get(field) or "").strip())
+        for field in ("stock", "min_stock", "reorder_qty", "weight_g"):
+            setattr(p, field, int(f.get(field) or 0))
+        p.purchase_price = float((f.get("purchase_price") or "0").replace(",", "."))
+        p.supplier_id = int(f["supplier_id"]) if f.get("supplier_id") else None
+        s.commit()
+    return RedirectResponse(f"/lager/artikel/{product_id}?ok=Gespeichert", 303)
+
+
+@app.get("/lieferanten", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def suppliers_page(request: Request):
+    with SessionLocal() as s:
+        sups = s.scalars(select(Supplier).order_by(Supplier.name)).all()
+        counts = dict(s.execute(select(Product.supplier_id, func.count())
+                                .group_by(Product.supplier_id)).all())
+    return render(request, "lieferanten.html", suppliers=sups, counts=counts)
+
+
+@app.post("/lieferanten", dependencies=[Depends(auth)])
+def add_supplier(name: str = Form(...), email: str = Form(""), lead_time_days: int = Form(30),
+                 contact: str = Form(""), supplier_id: str = Form(""), note: str = Form("")):
+    with SessionLocal() as s:
+        sup = s.get(Supplier, int(supplier_id)) if supplier_id else Supplier()
+        sup.name, sup.email, sup.lead_time_days = name.strip(), email.strip(), lead_time_days
+        sup.contact, sup.note = contact.strip(), note
+        s.add(sup)
+        s.commit()
+    return RedirectResponse("/lieferanten", 303)
+
+
+@app.get("/lager/import", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def import_form(request: Request, fehler: str = "", ok: str = ""):
+    with SessionLocal() as s:
+        companies = s.scalars(select(Company).order_by(Company.name)).all()
+    return render(request, "import.html", companies=companies, fehler=fehler, ok=ok, step="upload",
+                  labels=importer.LABELS)
+
+
+@app.post("/lager/import", response_class=HTMLResponse, dependencies=[Depends(auth)])
+async def import_upload(request: Request):
+    """Schritt 1: Datei hochladen und Vorschau zeigen. Es wird noch nichts gespeichert."""
+    form = await request.form()
+    upload = form.get("datei")
+    company_id = int(form.get("company_id"))
+    raw = await upload.read() if upload else b""
+    header, rows = importer.parse(importer.decode(raw))
+    mapping = importer.detect(header)
+    if "sku" not in mapping:
+        return _back("/lager/import", Exception("Keine SKU-/Artikelnummer-Spalte erkannt. Gefundene Spalten: "
+                                                + ", ".join(header[:30])))
+    token = secrets.token_hex(8)
+    IMPORT_DIR.mkdir(parents=True, exist_ok=True)
+    (IMPORT_DIR / f"{token}.csv").write_bytes(raw)
+    recs = importer.records(header, rows, mapping)
+    with SessionLocal() as s:
+        stats = importer.preview(s, company_id, recs)
+        company = s.get(Company, company_id)
+    unused = [h for i, h in enumerate(header) if i not in mapping.values()]
+    return render(request, "import.html", step="preview", token=token, company=company,
+                  mapping={k: header[v] for k, v in mapping.items()}, labels=importer.LABELS,
+                  sample=recs[:10], stats=stats, unused=unused, fehler="", ok="")
+
+
+@app.post("/lager/import/{token}", dependencies=[Depends(auth)])
+def import_apply(token: str, company_id: int = Form(...), overwrite_stock: str = Form("")):
+    """Schritt 2: nach Bestätigung wirklich übernehmen."""
+    if not re.fullmatch(r"[0-9a-f]{16}", token):
+        raise HTTPException(400)
+    path = IMPORT_DIR / f"{token}.csv"
+    if not path.exists():
+        return _back("/lager/import", Exception("Importdatei abgelaufen, bitte erneut hochladen"))
+    header, rows = importer.parse(importer.decode(path.read_bytes()))
+    recs = importer.records(header, rows, importer.detect(header))
+    with SessionLocal() as s:
+        res = importer.apply(s, company_id, recs, overwrite_stock == "ja")
+    path.unlink()
+    return _back("/lager/import?ok=" + quote(f"{res['created']} Artikel angelegt, {res['updated']} aktualisiert"))
+
+
+@app.get("/abruf", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def sync_status(request: Request, msg: str = ""):
+    with SessionLocal() as s:
+        states = {st.account_key: st for st in s.scalars(select(SyncState)).all()}
+    caps = {a.key: CONNECTORS[a.channel].capabilities() for a in cfg.accounts if a.channel in CONNECTORS}
+    return render(request, "sync.html", accounts=cfg.accounts, states=states, msg=msg,
+                  interval=cfg.sync_interval_minutes, caps=caps, cap_labels=CAPABILITY_LABELS)
+
+
+@app.post("/abruf", dependencies=[Depends(auth)])
+def sync_now():
+    msgs = run_sync()
+    return RedirectResponse("/abruf?msg=" + quote(" | ".join(msgs)[:1500]), 303)
+
+
+# ---------------- Einkauf (Stufe 3) ----------------
+# Es wird nie automatisch bestellt: Versand nur über die Bestätigungsseite.
+
+def _back(url: str, err: Exception | None = None):
+    if err:
+        url += ("&" if "?" in url else "?") + "fehler=" + quote(str(err)[:500])
+    return RedirectResponse(url, 303)
+
+
+@app.get("/einkauf", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def purchasing(request: Request, fehler: str = ""):
+    with SessionLocal() as s:
+        groups = einkauf.suggestions(s)
+        pos = s.scalars(select(PurchaseOrder).options(
+            selectinload(PurchaseOrder.items), selectinload(PurchaseOrder.supplier),
+            selectinload(PurchaseOrder.company)).order_by(PurchaseOrder.created_at.desc()).limit(100)).all()
+        companies = s.scalars(select(Company).order_by(Company.name)).all()
+        suppliers = s.scalars(select(Supplier).order_by(Supplier.name)).all()
+    return render(request, "einkauf.html", groups=groups, pos=pos, companies=companies,
+                  suppliers=suppliers, fehler=fehler)
+
+
+@app.post("/einkauf/entwurf", dependencies=[Depends(auth)])
+def po_draft(company_id: int = Form(...), supplier_id: int = Form(...), leer: str = Form("")):
+    with SessionLocal() as s:
+        try:
+            po = einkauf.create_empty_draft(s, company_id, supplier_id) if leer \
+                else einkauf.create_draft(s, company_id, supplier_id)
+        except einkauf.PurchaseError as e:
+            return _back("/einkauf", e)
+    return _back(f"/einkauf/{po.id}")
+
+
+@app.get("/einkauf/{po_id}", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def po_detail(request: Request, po_id: int, fehler: str = "", ok: str = ""):
+    with SessionLocal() as s:
+        try:
+            po = einkauf.load(s, po_id)
+        except einkauf.PurchaseError:
+            raise HTTPException(404)
+    return render(request, "einkauf_detail.html", po=po, fehler=fehler, ok=ok)
+
+
+@app.post("/einkauf/{po_id}/speichern", dependencies=[Depends(auth)])
+async def po_save(request: Request, po_id: int):
+    form = await request.form()
+    qty = {int(k[4:]): int(v or 0) for k, v in form.items() if k.startswith("qty_")}
+    with SessionLocal() as s:
+        try:
+            einkauf.update_draft(s, po_id, qty, form.get("note", ""), form.get("add_sku", ""),
+                                 int(form.get("add_qty") or 0))
+        except (einkauf.PurchaseError, ValueError) as e:
+            return _back(f"/einkauf/{po_id}", e)
+    return _back(f"/einkauf/{po_id}?ok=Gespeichert")
+
+
+@app.get("/einkauf/{po_id}/pdf", dependencies=[Depends(auth)])
+def po_pdf(po_id: int):
+    with SessionLocal() as s:
+        po = einkauf.load(s, po_id)
+        cc = next((c for c in cfg.companies if c.key == po.company.key), None)
+        pdf = einkauf.render_pdf(po, cc)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{po.number}.pdf"'})
+
+
+@app.get("/einkauf/{po_id}/senden", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def po_confirm(request: Request, po_id: int, fehler: str = ""):
+    with SessionLocal() as s:
+        po = einkauf.load(s, po_id)
+    if po.status != "entwurf":
+        return _back(f"/einkauf/{po_id}")
+    cc = next((c for c in cfg.companies if c.key == po.company.key), None)
+    return render(request, "einkauf_senden.html", po=po, fehler=fehler,
+                  smtp_ok=bool(cc and cc.smtp.get("host")), bcc=cc.email if cc else "")
+
+
+@app.post("/einkauf/{po_id}/senden", dependencies=[Depends(auth)])
+def po_send(po_id: int, bestaetigt: str = Form("")):
+    with SessionLocal() as s:
+        try:
+            to = einkauf.send(cfg, s, po_id, confirmed=(bestaetigt == "ja"))
+        except Exception as e:
+            return _back(f"/einkauf/{po_id}/senden", e)
+    return _back(f"/einkauf/{po_id}?ok=" + quote(f"Bestellung an {to} gesendet"))
+
+
+@app.post("/einkauf/{po_id}/wareneingang", dependencies=[Depends(auth)])
+async def po_receive(request: Request, po_id: int):
+    form = await request.form()
+    rec = {int(k[4:]): int(v or 0) for k, v in form.items() if k.startswith("rec_")}
+    with SessionLocal() as s:
+        try:
+            einkauf.receive(s, po_id, rec)
+        except (einkauf.PurchaseError, ValueError) as e:
+            return _back(f"/einkauf/{po_id}", e)
+    return _back(f"/einkauf/{po_id}?ok=Wareneingang+gebucht")
+
+
+@app.post("/einkauf/{po_id}/storno", dependencies=[Depends(auth)])
+def po_cancel(po_id: int):
+    with SessionLocal() as s:
+        try:
+            einkauf.cancel(s, po_id)
+        except einkauf.PurchaseError as e:
+            return _back(f"/einkauf/{po_id}", e)
+    return _back(f"/einkauf/{po_id}?ok=Storniert")
+
+
+# ---------------- Rechnungen (Stufe 4) ----------------
+
+@app.post("/bestellung/{order_id}/rechnung", dependencies=[Depends(auth)])
+def invoice_create(order_id: int):
+    with SessionLocal() as s:
+        try:
+            inv = rechnung.create_invoice(cfg, s, order_id)
+            _auto_deliver(s, inv.id)
+        except Exception as e:
+            with SessionLocal() as s2:
+                s2.get(Order, order_id).last_error = f"Rechnung: {e}"[:2000]
+                s2.commit()
+    return RedirectResponse(f"/bestellung/{order_id}", 303)
+
+
+def _auto_deliver(s, invoice_id: int):
+    if cfg.invoice_auto_deliver:
+        try:
+            rechnung.deliver(cfg, s, invoice_id)
+        except Exception:
+            pass  # Fehler steht an der Rechnung
+
+
+@app.post("/rechnungen/erstellen", dependencies=[Depends(auth)])
+def invoices_batch(order_ids: list[int] = Form(default=[])):
+    ok, errors = 0, []
+    for oid in order_ids:
+        with SessionLocal() as s:
+            try:
+                inv = rechnung.create_invoice(cfg, s, oid)
+                _auto_deliver(s, inv.id)
+                ok += 1
+            except Exception as e:
+                errors.append(str(e))
+    msg = f"{ok} Rechnung(en) erstellt" + (". Nicht erstellt: " + " | ".join(errors) if errors else "")
+    return RedirectResponse("/rechnungen?msg=" + quote(msg[:1500]), 303)
+
+
+@app.get("/rechnungen", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def invoices_page(request: Request, company: str = "", q: str = "", monat: str = "", msg: str = ""):
+    with SessionLocal() as s:
+        stmt = select(Invoice).options(selectinload(Invoice.company)).join(Company)
+        if company:
+            stmt = stmt.where(Company.key == company)
+        if q:
+            stmt = stmt.where(Invoice.number.ilike(f"%{q}%"))
+        if monat:
+            y, m_ = map(int, monat.split("-"))
+            start = datetime(y, m_, 1)
+            end = datetime(y + (m_ == 12), m_ % 12 + 1, 1)
+            stmt = stmt.where(Invoice.invoice_date >= start, Invoice.invoice_date < end)
+        invoices = s.scalars(stmt.order_by(Invoice.id.desc()).limit(300)).all()
+        orders = {o.id: o for o in s.scalars(select(Order).where(
+            Order.id.in_([i.order_id for i in invoices if i.order_id]))).all()}
+        companies = s.scalars(select(Company).order_by(Company.name)).all()
+        corrected = set(s.scalars(select(Invoice.corrects_id).where(Invoice.corrects_id.is_not(None))).all())
+    return render(request, "rechnungen.html", invoices=invoices, orders=orders, companies=companies,
+                  corrected=corrected, msg=msg, f={"company": company, "q": q, "monat": monat})
+
+
+@app.get("/rechnung/{invoice_id}.pdf", dependencies=[Depends(auth)])
+def invoice_pdf(invoice_id: int):
+    with SessionLocal() as s:
+        inv = s.get(Invoice, invoice_id)
+    if not inv or not Path(inv.pdf_path).exists():
+        raise HTTPException(404)
+    return FileResponse(inv.pdf_path, media_type="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="{inv.number}.pdf"'})
+
+
+@app.post("/rechnung/{invoice_id}/korrektur", dependencies=[Depends(auth)])
+def invoice_correct(invoice_id: int, bestaetigt: str = Form("")):
+    if bestaetigt != "ja":
+        return RedirectResponse("/rechnungen?msg=" + quote("Korrektur nicht bestätigt"), 303)
+    with SessionLocal() as s:
+        try:
+            corr = rechnung.create_correction(cfg, s, invoice_id)
+            msg = f"Rechnungskorrektur {corr.number} erstellt"
+        except Exception as e:
+            msg = f"Fehler: {e}"
+    return RedirectResponse("/rechnungen?msg=" + quote(msg), 303)
+
+
+@app.post("/rechnung/{invoice_id}/zustellen", dependencies=[Depends(auth)])
+def invoice_deliver(invoice_id: int):
+    with SessionLocal() as s:
+        try:
+            msg = rechnung.deliver(cfg, s, invoice_id)
+        except Exception as e:
+            msg = f"Fehler: {e}"
+        number = s.get(Invoice, invoice_id).number
+    return RedirectResponse("/rechnungen?msg=" + quote(f"{number}: {msg}"), 303)
+
+
+# ---------------- Inhalte / Angebote ----------------
+# Änderungen werden nur als Entwurf gespeichert und erst nach Bestätigung übertragen.
+
+def _content_from_form(form) -> dict:
+    bullets = [form.get(f"bullet_{i}", "").strip() for i in range(1, 11)]
+    images = []
+    for i in range(0, 30):
+        url = (form.get(f"img_url_{i}") or "").strip()
+        if url:
+            images.append({"url": url, "alt": (form.get(f"img_alt_{i}") or "").strip(),
+                           "id": form.get(f"img_id_{i}") or ""})
+    c = {"title": (form.get("title") or "").strip(), "bullets": [b for b in bullets if b],
+         "description": (form.get("description") or "").strip(),
+         "keywords": (form.get("keywords") or "").strip(), "images": images}
+    for f in ("seo_title", "seo_description"):
+        if f in form:
+            c[f] = form.get(f, "").strip()
+    return c
+
+
+@app.get("/inhalte", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def listings_page(request: Request, konto: str = "", q: str = "", entwuerfe: bool = False, msg: str = ""):
+    with SessionLocal() as s:
+        stmt = select(Listing)
+        if konto:
+            stmt = stmt.where(Listing.account_key == konto)
+        if q:
+            like = f"%{q}%"
+            stmt = stmt.where(Listing.sku.ilike(like) | Listing.asin.ilike(like) | Listing.external_id.ilike(like))
+        rows = s.scalars(stmt.order_by(Listing.account_key, Listing.sku).limit(1000)).all()
+    if entwuerfe:
+        rows = [r for r in rows if r.draft]
+    readable = [a for a in cfg.accounts if "listings_read" in CONNECTORS[a.channel].capabilities()]
+    names = {a.key: a.name for a in cfg.accounts}
+    return render(request, "inhalte.html", rows=rows, readable=readable, names=names, msg=msg,
+                  f={"konto": konto, "q": q, "entwuerfe": entwuerfe})
+
+
+@app.post("/inhalte/abrufen", dependencies=[Depends(auth)])
+def listings_pull(konto: str = Form(...)):
+    with SessionLocal() as s:
+        try:
+            msg = inhalte.pull(cfg, s, konto)
+        except Exception as e:
+            msg = f"Fehler: {e}"
+    return RedirectResponse("/inhalte?konto=" + quote(konto) + "&msg=" + quote(msg[:800]), 303)
+
+
+@app.get("/inhalte/{listing_id}", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def listing_edit(request: Request, listing_id: int, msg: str = ""):
+    with SessionLocal() as s:
+        row = s.get(Listing, listing_id)
+        if not row:
+            raise HTTPException(404)
+        products = s.scalars(select(Product).where(Product.company_id == row.company_id,
+                                                   Product.sku.in_(row.skus or [row.sku]))).all()
+    cls = CONNECTORS.get(row.channel)
+    acc = next((a for a in cfg.accounts if a.key == row.account_key), None)
+    work = {**inhalte.EMPTY, **(row.draft or row.live or {})}
+    hints = inhalte.check(cfg, row, work) if row.draft else []
+    return render(request, "inhalt.html", row=row, work=work, fields=cls.content_fields if cls else set(),
+                  image_alt=cls.image_alt if cls else False, limits=cls.limits if cls else {},
+                  can_write="listings_write" in (cls.capabilities() if cls else []),
+                  account=acc, products=products, hints=hints, msg=msg,
+                  hints_blocking=any(not h.startswith("Hinweis") for h in hints))
+
+
+@app.post("/inhalte/{listing_id}/entwurf", dependencies=[Depends(auth)])
+async def listing_save(request: Request, listing_id: int):
+    form = await request.form()
+    with SessionLocal() as s:
+        inhalte.save_draft(s, listing_id, _content_from_form(form))
+    return RedirectResponse(f"/inhalte/{listing_id}?msg=" + quote("Entwurf gespeichert – noch nicht übertragen"), 303)
+
+
+@app.post("/inhalte/{listing_id}/pruefen", dependencies=[Depends(auth)])
+def listing_validate(listing_id: int):
+    with SessionLocal() as s:
+        try:
+            res = inhalte.validate(cfg, s, listing_id)
+            msg = "Prüfung: " + (" | ".join(res) if res else "keine Beanstandung")
+        except Exception as e:
+            msg = f"Fehler: {e}"
+    return RedirectResponse(f"/inhalte/{listing_id}?msg=" + quote(msg[:1500]), 303)
+
+
+@app.post("/inhalte/{listing_id}/uebertragen", dependencies=[Depends(auth)])
+def listing_push(listing_id: int, bestaetigt: str = Form("")):
+    with SessionLocal() as s:
+        try:
+            msg = "Übertragen: " + " | ".join(inhalte.push(cfg, s, listing_id, bestaetigt == "ja"))
+        except Exception as e:
+            msg = f"Fehler: {e}"
+    return RedirectResponse(f"/inhalte/{listing_id}?msg=" + quote(msg[:1500]), 303)
+
+
+@app.post("/inhalte/{listing_id}/verwerfen", dependencies=[Depends(auth)])
+def listing_discard(listing_id: int):
+    with SessionLocal() as s:
+        inhalte.discard_draft(s, listing_id)
+    return RedirectResponse(f"/inhalte/{listing_id}?msg=" + quote("Entwurf verworfen"), 303)
+
+
+@app.post("/lager/artikel/{product_id}/inhalt", dependencies=[Depends(auth)])
+async def product_content_save(request: Request, product_id: int):
+    form = await request.form()
+    c = _content_from_form(form)
+    c["seo_title"], c["seo_description"] = form.get("seo_title", ""), form.get("seo_description", "")
+    with SessionLocal() as s:
+        p = s.get(Product, product_id)
+        p.content = c
+        s.commit()
+        n = inhalte.apply_master(s, product_id) if form.get("uebernehmen") else 0
+    msg = "Stamm-Inhalt gespeichert" + (f" und als Entwurf in {n} Angebot(e) übernommen – bitte dort prüfen und übertragen" if form.get("uebernehmen") else "")
+    return RedirectResponse(f"/lager/artikel/{product_id}?ok=" + quote(msg), 303)

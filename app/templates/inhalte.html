@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Inhalte & Angebote{% endblock %}
+{% block content %}
+<h1>Inhalte & Angebote</h1>
+{% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') else 'ok' }}">{{ msg }}</div>{% endif %}
+<div class="card">
+  <h3>Angebote vom Kanal abrufen</h3>
+  <form method="post" action="/inhalte/abrufen" class="filters" style="margin:0">
+    <select name="konto">{% for a in readable %}<option value="{{ a.key }}" {{ 'selected' if f.konto == a.key }}>{{ a.name }}</option>{% endfor %}</select>
+    <button>Jetzt abrufen</button>
+    <span class="muted">Liest Titel, Bullet Points, Beschreibung, Keywords und Bilder. Ändert nichts beim Kanal.</span>
+  </form>
+</div>
+<form class="filters" method="get">
+  <input name="q" value="{{ f.q }}" placeholder="SKU oder ASIN">
+  <select name="konto" onchange="this.form.submit()"><option value="">Alle Konten</option>
+    {% for a in readable %}<option value="{{ a.key }}" {{ 'selected' if f.konto == a.key }}>{{ a.name }}</option>{% endfor %}
+  </select>
+  <label class="check"><input type="checkbox" name="entwuerfe" value="true" {{ 'checked' if f.entwuerfe }} onchange="this.form.submit()"> nur mit Entwurf</label>
+  <button class="btn-light">Suchen</button>
+  <span class="muted">{{ rows|length }} Angebote</span>
+</form>
+<div class="table-wrap">
+<table>
+  <tr><th style="width:60px"></th><th>Titel</th><th>SKU</th><th class="hide-m">Konto</th><th class="hide-m">Bilder</th><th>Status</th></tr>
+  {% for r in rows %}
+  {% set c = r.draft or r.live %}
+  <tr class="click" onclick="location='/inhalte/{{ r.id }}'">
+    <td>{% if c.images %}<img src="{{ c.images[0].url }}" alt="" style="width:48px;height:48px;object-fit:contain;border:1px solid #e1e5ea;border-radius:6px;background:#fff">{% endif %}</td>
+    <td>{{ (c.title or "")[:90] }}{% if r.asin %}<br><span class="muted">ASIN {{ r.asin }}</span>{% endif %}</td>
+    <td>{{ r.sku }}{% if r.skus|length > 1 %}<br><span class="muted">+{{ r.skus|length - 1 }} Varianten</span>{% endif %}</td>
+    <td class="hide-m">{{ names.get(r.account_key, r.account_key) }}</td>
+    <td class="hide-m">{{ c.images|length }}{% set noalt = c.images|selectattr('alt', 'equalto', '')|list|length %}{% if noalt and r.channel != 'amazon' %}<br><span class="muted">{{ noalt }} ohne Beschreibung</span>{% endif %}</td>
+    <td>{% if r.draft %}<span class="badge b-neu">Entwurf</span>{% endif %}
+        {% if r.last_error %}<span class="badge b-storniert">Fehler</span>{% endif %}
+        <br><span class="muted">{{ r.status }}</span></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted" style="padding:30px;text-align:center">Noch keine Angebote. Oben ein Konto wählen und „Jetzt abrufen“.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}

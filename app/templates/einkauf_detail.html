@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/einkauf">« Einkauf</a></p>
+{% if fehler %}<div class="msg err">{{ fehler }}</div>{% endif %}
+{% if ok %}<div class="msg ok">{{ ok }}</div>{% endif %}
+<h1>{{ po.number }} <span class="badge">{{ po_labels[po.status] }}</span></h1>
+<p>{{ po.company.name }} → <strong>{{ po.supplier.name }}</strong> ({{ po.supplier.email or "keine E-Mail hinterlegt" }})
+{% if po.sent_at %}<br><span class="muted">Gesendet am {{ po.sent_at|lokal('%d.%m.%Y %H:%M') }} an {{ po.sent_to }}</span>{% endif %}</p>
+
+{% if po.status == "entwurf" %}
+<form method="post" action="/einkauf/{{ po.id }}/speichern">
+<table>
+  <tr><th>SKU</th><th>Artikel</th><th>EAN</th><th class="num">Menge (0 = entfernen)</th></tr>
+  {% for i in po.items %}
+  <tr><td>{{ i.sku }}</td><td>{{ i.name[:70] }}</td><td>{{ i.ean }}</td>
+      <td class="num"><input name="qty_{{ i.id }}" type="number" min="0" value="{{ i.qty_ordered }}" style="width:90px"></td></tr>
+  {% endfor %}
+  <tr><td><input name="add_sku" placeholder="SKU hinzufügen"></td><td colspan="2"></td>
+      <td class="num"><input name="add_qty" type="number" min="0" placeholder="Menge" style="width:90px"></td></tr>
+</table>
+<p><textarea name="note" rows="3" style="width:100%" placeholder="Hinweis an den Lieferanten (erscheint auf der Bestellung)">{{ po.note }}</textarea></p>
+<div class="filters">
+  <button>Speichern</button>
+  <a href="/einkauf/{{ po.id }}/pdf" target="_blank">PDF-Vorschau</a>
+  <a class="btn" href="/einkauf/{{ po.id }}/senden">Prüfen und senden …</a>
+</div>
+</form>
+{% else %}
+<form method="post" action="/einkauf/{{ po.id }}/wareneingang">
+<table>
+  <tr><th>SKU</th><th>Artikel</th><th class="num">Bestellt</th><th class="num">Geliefert</th>
+      {% if po.status in ("gesendet", "teilgeliefert") %}<th class="num">Jetzt eingegangen</th>{% endif %}</tr>
+  {% for i in po.items %}
+  <tr><td>{{ i.sku }}</td><td>{{ i.name[:70] }}</td><td class="num">{{ i.qty_ordered }}</td>
+      <td class="num">{{ i.qty_received }}</td>
+      {% if po.status in ("gesendet", "teilgeliefert") %}
+      <td class="num"><input name="rec_{{ i.id }}" type="number" min="0" value="0" style="width:90px"></td>{% endif %}</tr>
+  {% endfor %}
+</table>
+<div class="filters" style="margin-top:10px">
+  {% if po.status in ("gesendet", "teilgeliefert") %}<button>Wareneingang buchen (Bestand erhöhen)</button>{% endif %}
+  <a href="/einkauf/{{ po.id }}/pdf" target="_blank">PDF ansehen</a>
+</div>
+</form>
+{% endif %}
+{% if po.status in ("entwurf", "gesendet") %}
+<form method="post" action="/einkauf/{{ po.id }}/storno" style="margin-top:14px"
+      onsubmit="return confirm('{{ 'Entwurf verwerfen?' if po.status == 'entwurf' else 'Als storniert markieren? Den Lieferanten müssen Sie selbst informieren.' }}')">
+  <button class="btn-danger">{{ 'Entwurf verwerfen' if po.status == 'entwurf' else 'Als storniert markieren' }}</button>
+</form>
+{% endif %}
+{% endblock %}

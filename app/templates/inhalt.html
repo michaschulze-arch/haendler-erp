@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ row.sku }} – Inhalt{% endblock %}
+{% block content %}
+<p><a href="/inhalte?konto={{ row.account_key }}">« Inhalte & Angebote</a></p>
+{% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') or 'FEHLER' in msg else 'ok' }}">{{ msg }}</div>{% endif %}
+<h1>{{ row.sku }} <span class="badge">{{ account.name if account else row.account_key }}</span>
+  {% if row.draft %}<span class="badge b-neu">Entwurf – noch nicht übertragen</span>{% endif %}</h1>
+<p class="muted">{% if row.asin %}ASIN {{ row.asin }} · {% endif %}{% if row.product_type %}Produkttyp {{ row.product_type }} · {% endif %}
+  {{ row.status }} · zuletzt abgerufen {{ row.last_pulled|lokal }}
+  {% for p in products %} · <a href="/lager/artikel/{{ p.id }}">Artikel {{ p.sku }}</a>{% endfor %}</p>
+{% if row.last_error %}<div class="msg err">{{ row.last_error }}</div>{% endif %}
+{% if hints %}<div class="msg {{ 'err' if hints_blocking else 'ok' }}">{{ hints|join(' · ') }}</div>{% endif %}
+{% if row.issues %}<div class="card"><strong>Meldungen des Kanals</strong><ul>{% for i in row.issues %}<li>{{ i }}</li>{% endfor %}</ul></div>{% endif %}
+
+<div class="grid" style="grid-template-columns: minmax(0,1fr) minmax(0,1fr)">
+  <div class="card">
+    <h3>{{ 'Ihr Entwurf' if row.draft else 'Bearbeiten' }}</h3>
+    <form method="post" action="/inhalte/{{ row.id }}/entwurf" style="display:grid;gap:12px">
+      {% include "_inhalt_felder.html" %}
+      <div class="actions"><button>Entwurf speichern</button></div>
+    </form>
+  </div>
+  <div class="card">
+    <h3>Aktuell beim Kanal</h3>
+    {% set l = row.live %}
+    <p><strong>{{ l.title }}</strong></p>
+    {% if l.bullets %}<ul>{% for b in l.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+    {% if l.description %}<div class="muted" style="max-height:220px;overflow:auto;white-space:pre-wrap">{{ l.description|striptags }}</div>{% endif %}
+    {% if l.keywords %}<p class="muted">Keywords: {{ l.keywords }}</p>{% endif %}
+    <div style="display:flex;gap:6px;flex-wrap:wrap">{% for i in l.images %}
+      <img src="{{ i.url }}" title="{{ i.alt }}" alt="" style="width:64px;height:64px;object-fit:contain;border:1px solid #e1e5ea;border-radius:6px">{% endfor %}</div>
+  </div>
+</div>
+
+{% if row.draft %}
+<div class="card">
+  <h3>Prüfen und übertragen</h3>
+  {% if can_write %}
+  <div class="actions">
+    <form method="post" action="/inhalte/{{ row.id }}/pruefen"><button class="btn-light">Prüfen lassen{{ ' (Amazon-Vorabprüfung)' if row.channel == 'amazon' }}</button></form>
+    <form method="post" action="/inhalte/{{ row.id }}/verwerfen" onsubmit="return confirm('Entwurf verwerfen?')"><button class="btn-danger">Entwurf verwerfen</button></form>
+  </div>
+  <form method="post" action="/inhalte/{{ row.id }}/uebertragen">
+    <label class="check"><input type="checkbox" name="bestaetigt" value="ja" required> Ich habe die Änderungen geprüft. Jetzt an {{ account.name if account else row.channel }} übertragen.</label>
+    <p><button>Jetzt übertragen</button></p>
+  </form>
+  {% else %}<p class="muted">Inhalte ändern ist für diesen Kanal noch nicht eingebaut.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

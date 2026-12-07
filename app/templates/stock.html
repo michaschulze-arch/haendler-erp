@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Artikel & Lager{% endblock %}
+{% block content %}
+<h1>Artikel & Lager</h1>
+<div class="actions">
+  <a class="btn btn-light" href="/lager/import">Artikel importieren (CSV)</a>
+  <a class="btn btn-light" href="/lieferanten">Lieferanten verwalten</a>
+</div>
+<form class="filters" method="get">
+  <input name="q" value="{{ f.q }}" placeholder="Suche: SKU, Name, EAN" style="min-width:220px">
+  <select name="company" onchange="this.form.submit()"><option value="">Alle Firmen</option>
+    {% for c in companies %}<option value="{{ c.key }}" {{ 'selected' if f.company == c.key }}>{{ c.name }}</option>{% endfor %}
+  </select>
+  <select name="group" onchange="this.form.submit()"><option value="">Alle Produktgruppen</option>
+    {% for g in groups %}<option value="{{ g }}" {{ 'selected' if f.group == g }}>{{ g }}</option>{% endfor %}
+  </select>
+  <select name="supplier" onchange="this.form.submit()"><option value="">Alle Lieferanten</option>
+    {% for s in suppliers %}<option value="{{ s.id }}" {{ 'selected' if f.supplier == s.id|string }}>{{ s.name }}</option>{% endfor %}
+  </select>
+  <label class="check"><input type="checkbox" name="only_low" value="true" {{ 'checked' if f.only_low }} onchange="this.form.submit()"> nur unter Mindestbestand</label>
+  <button class="btn-light">Suchen</button>
+  <span class="muted">{{ rows|length }} Artikel</span>
+</form>
+<div class="table-wrap">
+<table>
+  <tr><th>SKU</th><th class="hide-m">Artikel</th><th class="hide-m">Gruppe</th><th class="hide-m">Lieferant</th>
+      <th class="num">Bestand</th><th class="num">Reserviert</th><th class="num">Verfügbar</th><th class="num">Mindestbestand</th></tr>
+  {% for r in rows %}
+  <tr class="click {{ 'low' if r.low }}" onclick="location='/lager/artikel/{{ r.p.id }}'">
+    <td><strong>{{ r.p.sku }}</strong><br><span class="muted">{{ r.company.name }}</span></td>
+    <td class="hide-m">{{ r.p.name[:70] }}</td>
+    <td class="hide-m">{{ r.p.group }}</td>
+    <td class="hide-m">{{ r.p.supplier.name if r.p.supplier }}</td>
+    <td class="num">{{ r.p.stock }}</td>
+    <td class="num">{{ r.reserved }}</td>
+    <td class="num"><strong class="{{ 'err' if r.low }}">{{ r.available }}</strong></td>
+    <td class="num">{{ r.p.min_stock or "–" }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted" style="padding:30px; text-align:center">Keine Artikel. Sie werden beim Bestellabruf automatisch angelegt oder per Import übernommen.</td></tr>
+  {% endfor %}
+</table>
+</div>
+<p class="muted">Zum Bearbeiten (Bestand, Mindestbestand, Gewicht, Lieferant, Preis) auf einen Artikel klicken.</p>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Rechnungen{% endblock %}
+{% block content %}
+<h1>Rechnungen</h1>
+{% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') else 'ok' }}">{{ msg }}</div>{% endif %}
+<form class="filters" method="get">
+  <input name="q" value="{{ f.q }}" placeholder="Rechnungsnummer">
+  <select name="company" onchange="this.form.submit()"><option value="">Alle Firmen</option>
+    {% for c in companies %}<option value="{{ c.key }}" {{ 'selected' if f.company == c.key }}>{{ c.name }}</option>{% endfor %}
+  </select>
+  <input type="month" name="monat" value="{{ f.monat }}" onchange="this.form.submit()">
+  <button class="btn-light">Suchen</button>
+</form>
+<div class="table-wrap">
+<table>
+  <tr><th>Nummer</th><th>Datum</th><th class="hide-m">Firma</th><th>Kunde</th><th class="hide-m">Bestellung</th>
+      <th class="num">Betrag</th><th>Zustellung</th><th></th></tr>
+  {% for inv in invoices %}
+  {% set o = orders.get(inv.order_id) %}
+  <tr>
+    <td><a href="/rechnung/{{ inv.id }}.pdf" target="_blank"><strong>{{ inv.number }}</strong></a>
+        {% if inv.kind == "korrektur" %}<br><span class="badge b-storniert">Korrektur</span>{% endif %}
+        {% if inv.id in corrected %}<br><span class="badge">korrigiert</span>{% endif %}</td>
+    <td>{{ inv.invoice_date.strftime('%d.%m.%Y') }}</td>
+    <td class="hide-m">{{ inv.company.name }}</td>
+    <td>{{ inv.customer.name }}<br><span class="muted">{{ inv.customer.zip }} {{ inv.customer.city }} {{ inv.customer.country }}</span></td>
+    <td class="hide-m">{% if o %}<a href="/bestellung/{{ o.id }}">{{ o.external_id }}</a>{% endif %}</td>
+    <td class="num">{{ '-' if inv.kind == 'korrektur' }}{{ '%.2f'|format(inv.gross) }} €</td>
+    <td>{% if inv.emailed_at %}<span class="ok">per E-Mail</span>{% elif inv.uploaded_at %}<span class="ok">bei Amazon</span>
+        {% else %}<form method="post" action="/rechnung/{{ inv.id }}/zustellen" class="inline"><button class="btn-light">Zustellen</button></form>{% endif %}
+        {% if inv.last_error %}<br><span class="err">{{ inv.last_error[:100] }}</span>{% endif %}</td>
+    <td>{% if inv.kind == "rechnung" and inv.id not in corrected %}
+        <form method="post" action="/rechnung/{{ inv.id }}/korrektur" class="inline"
+              onsubmit="return confirm('Rechnungskorrektur zu {{ inv.number }} erstellen? Die Rechnung wird damit vollständig storniert. Das kann nicht rückgängig gemacht werden.')">
+          <input type="hidden" name="bestaetigt" value="ja"><button class="btn-danger">Stornieren</button></form>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted" style="padding:30px; text-align:center">Noch keine Rechnungen.</td></tr>
+  {% endfor %}
+</table>
+</div>
+<p class="muted">Rechnungen werden nie geändert oder gelöscht. Fehler korrigieren Sie mit „Stornieren“ (Rechnungskorrektur mit eigener Nummer) und erstellen danach in der Bestellung eine neue Rechnung.
+Jede Rechnung enthält die E-Rechnung (ZUGFeRD) im PDF.</p>
+{% endblock %}

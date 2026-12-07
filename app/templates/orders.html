@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Bestellungen{% endblock %}
+{% block content %}
+{% set sel = f.status in ("neu", "label_erstellt", "versendet") %}
+<h1>Bestellungen</h1>
+<div class="pills">
+  {% for key, label in [("neu","Offen"),("label_erstellt","Label erstellt"),("versendet","Versendet"),("fehler","Mit Fehler"),("fba","Versand durch Amazon"),("laden","Im Laden"),("storniert","Storniert"),("","Alle")] %}
+    <a href="?status={{ key }}&company={{ f.company }}&channel={{ f.channel }}" class="{{ 'on' if f.status == key }}">
+      {{ label }}{% if key and key != "fehler" %}<span class="c">{{ counts.get(key, 0) }}</span>{% elif key == "fehler" %}<span class="c">{{ counts.get("fehler", 0) }}</span>{% endif %}</a>
+  {% endfor %}
+</div>
+<form class="filters" method="get">
+  <input type="hidden" name="status" value="{{ f.status }}">
+  <input name="q" value="{{ f.q }}" placeholder="Suche: Bestellnr. oder Name" style="min-width:240px">
+  <select name="company" onchange="this.form.submit()"><option value="">Alle Firmen</option>
+    {% for c in companies %}<option value="{{ c.key }}" {{ 'selected' if f.company == c.key }}>{{ c.name }}</option>{% endfor %}
+  </select>
+  <select name="channel" onchange="this.form.submit()"><option value="">Alle Kanäle</option>
+    {% for ch in channels %}<option value="{{ ch }}" {{ 'selected' if f.channel == ch }}>{{ ch|capitalize }}</option>{% endfor %}
+  </select>
+  {% if f.konto %}<input type="hidden" name="konto" value="{{ f.konto }}"><span class="badge">Konto: {{ f.konto }} <a href="?status={{ f.status }}">✕</a></span>{% endif %}
+  <button class="btn-light">Suchen</button>
+  <span class="muted">{{ total }} Bestellungen</span>
+</form>
+
+<form method="post" action="/labels" id="lf">
+<div class="table-wrap">
+<table>
+  <tr>{% if sel %}<th style="width:36px"><input type="checkbox" id="all" title="Alle auswählen"></th>{% endif %}
+      <th>Datum</th><th>Bestellung</th><th>Empfänger</th><th class="hide-m">Artikel</th><th class="num">Summe</th><th>Status</th></tr>
+  {% for o in orders %}
+  <tr class="click" data-href="/bestellung/{{ o.id }}">
+    {% if sel %}<td><input type="checkbox" name="order_ids" value="{{ o.id }}" class="sel"></td>{% endif %}
+    <td>{{ o.order_date|lokal('%d.%m. %H:%M') }}</td>
+    <td><strong>{{ o.external_id }}</strong>{% if o.is_prime %} <span class="badge b-fba">Prime</span>{% endif %}<br>
+        <span class="muted">{{ o.channel|capitalize }} · {{ o.company.name }}</span></td>
+    <td>{{ o.ship_name }}<br><span class="muted">{{ o.ship_zip }} {{ o.ship_city }}{% if o.ship_country != "DE" %} · {{ o.ship_country }}{% endif %}</span></td>
+    <td class="hide-m">{% for i in o.items %}{{ i.quantity }}× {{ i.sku or i.title[:40] }}<br>{% endfor %}</td>
+    <td class="num">{{ '%.2f'|format(o.total) }} €</td>
+    <td><span class="badge b-{{ o.status }}">{{ status_labels.get(o.status, o.status) }}</span>
+      {% if o.tracking_number %}<br><span class="muted">{{ o.tracking_number }}</span>{% endif %}
+      {% if o.invoice_number %}<br><span class="muted">{{ o.invoice_number }}</span>{% endif %}
+      {% if o.last_error %}<br><span class="err">{{ o.last_error[:100] }}</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="muted" style="padding:30px; text-align:center">Keine Bestellungen in dieser Ansicht.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% if sel %}
+<div class="selbar" id="selbar">
+  <span><strong id="selcount">0</strong> ausgewählt</span>
+  {% if f.status == "neu" %}<button>DHL-Labels erstellen und drucken</button>{% endif %}
+  <button formaction="/rechnungen/erstellen" class="btn-light">Rechnungen erstellen</button>
+</div>
+{% endif %}
+</form>
+{% if total > page * per_page %}
+<p><a class="btn btn-light" href="?status={{ f.status }}&company={{ f.company }}&channel={{ f.channel }}&q={{ f.q }}&page={{ page + 1 }}">Weitere Bestellungen laden</a></p>
+{% endif %}
+<script>
+  document.querySelectorAll('tr.click').forEach(tr => tr.addEventListener('click', e => {
+    if (e.target.closest('input, a, button')) return;
+    if (e.target.closest('td') && e.target.closest('td').querySelector('input.sel')) { const c = e.target.closest('td').querySelector('input.sel'); c.checked = !c.checked; update(); return; }
+    location = tr.dataset.href;
+  }));
+  const sels = document.querySelectorAll('input.sel'), bar = document.getElementById('selbar');
+  function update() { const n = [...sels].filter(c => c.checked).length;
+    if (bar) { bar.classList.toggle('show', n > 0); document.getElementById('selcount').textContent = n; } }
+  sels.forEach(c => c.addEventListener('change', update));
+  const all = document.getElementById('all');
+  if (all) all.addEventListener('change', () => { sels.forEach(c => c.checked = all.checked); update(); });
+</script>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/bestellungen">« Zurück zu den Bestellungen</a></p>
+{% if datei %}
+<div class="card">
+  <strong>{{ anzahl }} Label(s) erstellt.</strong>
+  <p><a class="btn" href="/druck/{{ datei }}" target="_blank">Alle Labels als PDF öffnen und drucken</a></p>
+  <span class="muted">Die Trackingnummern werden beim nächsten Abruf automatisch an die Marktplätze gemeldet.</span>
+</div>
+{% else %}
+<div class="card">Es wurde kein Label erstellt.</div>
+{% endif %}
+{% if failed %}
+<div class="card">
+  <strong class="err">Diese Bestellungen haben noch Fehler:</strong>
+  <table>
+    {% for o in failed %}
+    <tr><td><a href="/bestellung/{{ o.id }}">{{ o.external_id }}</a></td><td>{{ o.ship_name }}</td>
+        <td class="err">{{ o.last_error }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}

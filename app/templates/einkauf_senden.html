@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/einkauf/{{ po.id }}">« Zurück zum Entwurf</a></p>
+{% if fehler %}<div class="msg err">{{ fehler }}</div>{% endif %}
+<div class="card">
+  <h1>Bestellung {{ po.number }} senden?</h1>
+  <p>Von: <strong>{{ po.company.name }}</strong><br>
+     An: <strong>{{ po.supplier.name }}</strong> – {{ po.supplier.email or "KEINE E-MAIL HINTERLEGT" }}<br>
+     {% if bcc %}Kopie an: {{ bcc }}<br>{% endif %}
+     Positionen: {{ po.items|length }}, insgesamt <strong>{{ po.items|sum(attribute='qty_ordered') }} Stück</strong></p>
+  <table>
+    <tr><th>SKU</th><th>Artikel</th><th class="num">Menge</th></tr>
+    {% for i in po.items %}<tr><td>{{ i.sku }}</td><td>{{ i.name[:70] }}</td><td class="num">{{ i.qty_ordered }}</td></tr>{% endfor %}
+  </table>
+  <p><a href="/einkauf/{{ po.id }}/pdf" target="_blank">PDF ansehen, so wie es der Lieferant bekommt</a></p>
+  {% if not smtp_ok %}<p class="err">Für diese Firma ist noch kein Mailversand (smtp) in config.yaml eingetragen.</p>{% endif %}
+  <form method="post" action="/einkauf/{{ po.id }}/senden">
+    <label><input type="checkbox" name="bestaetigt" value="ja" required> Ich habe die Bestellung geprüft und will sie jetzt verbindlich senden.</label>
+    <p><button>Jetzt an {{ po.supplier.name }} senden</button></p>
+  </form>
+</div>
+{% endblock %}

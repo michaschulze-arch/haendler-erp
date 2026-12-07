@@ -1,0 +1,100 @@
+"""Ruft alle aktiven Konten ab und speichert neue/geänderte Bestellungen."""
+import logging
+from datetime import datetime, timedelta
+
+from sqlalchemy import select
+
+from .config import Config
+from .connectors import get_connector
+from .connectors.base import NOrder
+from .db import SessionLocal
+from .models import Company, Order, OrderItem, Product, SyncState
+
+log = logging.getLogger("sync")
+ADDRESS_FIELDS = ["buyer_name", "buyer_email", "ship_name", "ship_company", "ship_street",
+                  "ship_street2", "ship_zip", "ship_city", "ship_country", "ship_phone"]
+
+
+def ensure_companies(cfg: Config):
+    with SessionLocal() as s:
+        for c in cfg.companies:
+            row = s.scalar(select(Company).where(Company.key == c.key))
+            if row is None:
+                s.add(Company(key=c.key, name=c.name))
+            else:
+                row.name = c.name
+        s.commit()
+
+
+def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder) -> bool:
+    """Speichert eine Bestellung. Gibt True zurück, wenn sie neu war."""
+    o = s.scalar(select(Order).where(Order.account_key == account_key,
+                                     Order.external_id == n.external_id))
+    is_new = o is None
+    if is_new:
+        o = Order(company_id=company.id, account_key=account_key, channel=channel,
+                  external_id=n.external_id, order_date=n.order_date)
+        s.add(o)
+
+    o.channel_status = n.channel_status
+    o.total, o.currency = n.total, n.currency
+    o.is_prime, o.fulfilled_by_channel = n.is_prime, n.fulfilled_by_channel
+    o.raw = n.raw
+    for f in ADDRESS_FIELDS:  # Adressen nur überschreiben, wenn etwas geliefert wurde
+        val = getattr(n, f)
+        if val or is_new:
+            setattr(o, f, val or "")
+
+    if n.in_store and o.status == "neu":
+        o.status = "laden"  # an der Kasse verkauft, kein Versand
+    if n.fulfilled_by_channel and o.status == "neu":
+        o.status = "fba"  # versendet Amazon selbst
+    if n.cancelled and o.status in ("neu", "fba"):
+        o.status = "storniert"
+    elif n.cancelled and o.status == "label_erstellt":
+        o.last_error = "Beim Marktplatz storniert – Paket zurückhalten und Label stornieren!"
+    elif n.shipped and o.status == "neu":
+        o.status = "versendet"  # wurde außerhalb versendet (z. B. Billbee/Tricoma im Parallelbetrieb)
+        o.tracking_reported = True
+
+    if is_new or o.status == "neu":  # Positionen nur ändern, solange nichts versendet ist
+        o.items.clear()
+        for it in n.items:
+            o.items.append(OrderItem(sku=it.sku, title=it.title, external_item_id=it.external_item_id,
+                                     quantity=it.quantity, unit_price=it.unit_price))
+            if it.sku and not s.scalar(select(Product).where(Product.company_id == company.id,
+                                                             Product.sku == it.sku)):
+                s.add(Product(company_id=company.id, sku=it.sku, name=it.title))
+                s.flush()
+    return is_new
+
+
+def sync_account(cfg: Config, account_key: str) -> str:
+    acc = next(a for a in cfg.accounts if a.key == account_key)
+    with SessionLocal() as s:
+        state = s.get(SyncState, acc.key) or SyncState(account_key=acc.key)
+        s.add(state)
+        company = s.scalar(select(Company).where(Company.key == acc.company))
+        started = datetime.utcnow()
+        # 15 Minuten Überlappung, damit nichts zwischen zwei Abrufen verloren geht
+        since = (state.last_sync - timedelta(minutes=15)) if state.last_sync \
+            else started - timedelta(days=cfg.initial_days)
+        try:
+            orders = get_connector(acc.channel, acc.credentials).fetch_orders(since)
+            new = sum(_upsert(s, company, acc.key, acc.channel, n) for n in orders)
+            state.last_sync, state.last_error, state.last_count = started, None, len(orders)
+            s.commit()
+            msg = f"{acc.key}: {len(orders)} abgerufen, {new} neu"
+        except Exception as e:  # ein Konto mit Fehler darf die anderen nicht stoppen
+            s.rollback()
+            state = s.get(SyncState, acc.key) or SyncState(account_key=acc.key)
+            state.last_error = f"{datetime.utcnow():%d.%m. %H:%M} {type(e).__name__}: {e}"[:2000]
+            s.add(state)
+            s.commit()
+            msg = f"{acc.key}: FEHLER {e}"
+        log.info(msg)
+        return msg
+
+
+def sync_all(cfg: Config) -> list[str]:
+    return [sync_account(cfg, a.key) for a in cfg.accounts if a.active]

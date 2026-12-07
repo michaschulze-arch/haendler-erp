@@ -1,0 +1,156 @@
+"""Artikel per CSV übernehmen (Exporte aus Billbee, JTL, Tricoma, Shopify, Lieferantenlisten ...).
+
+Spalten werden über ihre Überschrift erkannt (deutsch/englisch). Nur erkannte
+Spalten werden übernommen; vorhandene Artikel (gleiche SKU, gleiche Firma) werden
+aktualisiert, neue angelegt. Der Bestand wird nur überschrieben, wenn das beim
+Import ausdrücklich angehakt ist.
+"""
+import csv
+import io
+import re
+
+from sqlalchemy import select
+
+from .models import Product, Supplier
+
+ALIASES = {
+    "sku": ["sku", "artikelnummer", "artikelnr", "artnr", "sellersku", "itemsku", "variantsku",
+            "productsku", "skuartikelnummer"],
+    "name": ["name", "titel", "title", "bezeichnung", "artikelname", "produktname", "artikelbezeichnung",
+             "productname", "itemname"],
+    "ean": ["ean", "gtin", "barcode", "ean13", "eangtin", "variantbarcode"],
+    "brand": ["marke", "brand", "hersteller", "manufacturer", "vendor"],
+    "group": ["produktgruppe", "gruppe", "kategorie", "category", "warengruppe", "producttype",
+              "artikelgruppe", "type"],
+    "stock": ["bestand", "lagerbestand", "stock", "quantity", "verfuegbar", "verfugbar",
+              "verfügbar", "inventoryquantity", "menge"],
+    "min_stock": ["mindestbestand", "minstock", "meldebestand", "minbestand", "minimumstock"],
+    "reorder_qty": ["nachbestellmenge", "bestellmenge", "reorderqty", "reorderquantity"],
+    "weight_g": ["gewicht", "weight", "gewichtg", "weightg", "gewichtkg", "weightkg", "versandgewicht",
+                 "variantgrams", "grams"],
+    "supplier": ["lieferant", "supplier", "lieferantenname", "suppliername"],
+    "supplier_sku": ["lieferantenartikelnummer", "lieferantenartnr", "liefartnr", "supplersku",
+                     "suppliersku", "supplieritemnumber", "herstellerartikelnummer", "mpn"],
+    "purchase_price": ["einkaufspreis", "ek", "eknetto", "einkaufspreisnetto", "purchaseprice",
+                       "cost", "costprice", "costperitem", "ekpreis"],
+}
+LABELS = {"sku": "SKU", "name": "Bezeichnung", "ean": "EAN", "brand": "Marke", "group": "Produktgruppe",
+          "stock": "Bestand", "min_stock": "Mindestbestand", "reorder_qty": "Nachbestellmenge",
+          "weight_g": "Gewicht (g)", "supplier": "Lieferant", "supplier_sku": "Lief.-Art.-Nr.",
+          "purchase_price": "Einkaufspreis"}
+
+
+def _norm(h: str) -> str:
+    return re.sub(r"[^a-z0-9äöüß]", "", (h or "").lower())
+
+
+def decode(raw: bytes) -> str:
+    for enc in ("utf-8-sig", "cp1252"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1")
+
+
+def parse(text: str) -> tuple[list[str], list[list[str]]]:
+    sample = text[:5000]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=";,\t|")
+    except csv.Error:
+        dialect = csv.excel
+        dialect.delimiter = ";" if sample.count(";") > sample.count(",") else ","
+    rows = [r for r in csv.reader(io.StringIO(text), dialect) if any(c.strip() for c in r)]
+    if not rows:
+        return [], []
+    return rows[0], rows[1:]
+
+
+def detect(header: list[str]) -> dict[str, int]:
+    """Feld -> Spaltenindex. Erste passende Spalte gewinnt."""
+    mapping = {}
+    normed = [_norm(h) for h in header]
+    for field, aliases in ALIASES.items():
+        for idx, h in enumerate(normed):
+            if h in aliases:
+                mapping.setdefault(field, idx)
+                break
+    return mapping
+
+
+def _num(v: str) -> float | None:
+    v = (v or "").strip().replace("€", "").replace(" ", "")
+    if not v:
+        return None
+    if "," in v and "." in v:
+        v = v.replace(".", "").replace(",", ".") if v.rfind(",") > v.rfind(".") else v.replace(",", "")
+    else:
+        v = v.replace(",", ".")
+    try:
+        return float(v)
+    except ValueError:
+        return None
+
+
+def records(header, rows, mapping) -> list[dict]:
+    weight_in_kg = "weight_g" in mapping and "kg" in header[mapping["weight_g"]].lower()
+    out = []
+    for r in rows:
+        rec = {}
+        for field, idx in mapping.items():
+            val = r[idx].strip() if idx < len(r) else ""
+            if field in ("stock", "min_stock", "reorder_qty"):
+                n = _num(val)
+                if n is not None:
+                    rec[field] = int(n)
+            elif field == "weight_g":
+                n = _num(val)
+                if n is not None:
+                    rec[field] = int(round(n * 1000)) if weight_in_kg else int(round(n))
+            elif field == "purchase_price":
+                n = _num(val)
+                if n is not None:
+                    rec[field] = n
+            elif val:
+                rec[field] = val
+        if rec.get("sku"):
+            out.append(rec)
+    return out
+
+
+def preview(s, company_id: int, recs: list[dict]) -> dict:
+    skus = {r["sku"] for r in recs}
+    existing = set(s.scalars(select(Product.sku).where(Product.company_id == company_id,
+                                                       Product.sku.in_(skus))).all()) if skus else set()
+    dupes = len(recs) - len(skus)
+    return {"total": len(recs), "new": len(skus - existing), "update": len(skus & existing),
+            "dupes": dupes}
+
+
+def apply(s, company_id: int, recs: list[dict], overwrite_stock: bool) -> dict:
+    suppliers = {x.name.lower(): x for x in s.scalars(select(Supplier)).all()}
+    created = updated = 0
+    for r in recs:
+        p = s.scalar(select(Product).where(Product.company_id == company_id, Product.sku == r["sku"]))
+        if p is None:
+            p = Product(company_id=company_id, sku=r["sku"])
+            s.add(p)
+            created += 1
+        else:
+            updated += 1
+        for field in ("name", "ean", "brand", "group", "min_stock", "reorder_qty", "weight_g",
+                      "supplier_sku", "purchase_price"):
+            if field in r:
+                setattr(p, field, r[field][:500] if isinstance(r[field], str) else r[field])
+        if "stock" in r and (overwrite_stock or p.id is None):
+            p.stock = r["stock"]
+        if r.get("supplier"):
+            sup = suppliers.get(r["supplier"].lower())
+            if sup is None:
+                sup = Supplier(name=r["supplier"][:200])
+                s.add(sup)
+                suppliers[sup.name.lower()] = sup
+            p.supplier = sup
+        s.flush()
+    s.commit()
+    return {"created": created, "updated": updated}

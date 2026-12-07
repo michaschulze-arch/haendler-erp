@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block content %}
+{% if fehler %}<div class="msg err">{{ fehler }}</div>{% endif %}
+<h1>Einkauf</h1>
+<h3>Bestellvorschläge</h3>
+<p class="muted">Artikel, deren verfügbarer Bestand plus bereits bestellte Menge den Mindestbestand erreicht.
+Es wird nichts automatisch bestellt: Aus einem Vorschlag entsteht zuerst ein Entwurf, den Sie prüfen und selbst absenden.</p>
+{% for g in groups %}
+<div class="card">
+  <strong>{{ g.company.name }} · {{ g.supplier.name if g.supplier else "kein Lieferant hinterlegt" }}</strong>
+  <table style="margin:8px 0">
+    <tr><th>SKU</th><th class="hide-m">Artikel</th><th class="num">Verfügbar</th><th class="num">Mindestbestand</th>
+        <th class="num">Schon bestellt</th><th class="num">Vorschlag</th></tr>
+    {% for l in g.lines %}
+    <tr><td>{{ l.product.sku }}</td><td class="hide-m">{{ l.product.name[:60] }}</td>
+        <td class="num">{{ l.available }}</td><td class="num">{{ l.product.min_stock }}</td>
+        <td class="num">{{ l.on_order }}</td><td class="num"><strong>{{ l.qty }}</strong></td></tr>
+    {% endfor %}
+  </table>
+  {% if g.supplier %}
+  <form method="post" action="/einkauf/entwurf" class="inline">
+    <input type="hidden" name="company_id" value="{{ g.company.id }}">
+    <input type="hidden" name="supplier_id" value="{{ g.supplier.id }}">
+    <button>Entwurf anlegen (wird noch nicht gesendet)</button>
+  </form>
+  {% else %}<span class="err">Bitte unter <a href="/lager">Lager</a> einen Lieferanten zuordnen.</span>{% endif %}
+</div>
+{% else %}
+<div class="card muted">Keine Artikel unter Mindestbestand.</div>
+{% endfor %}
+
+<div class="card">
+  <strong>Leeren Entwurf anlegen</strong>
+  <form method="post" action="/einkauf/entwurf" class="filters" style="margin-top:8px">
+    <input type="hidden" name="leer" value="1">
+    <select name="company_id">{% for c in companies %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
+    <select name="supplier_id">{% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+    <button>Anlegen</button>
+  </form>
+</div>
+
+<h3 style="margin-top:24px">Bestellungen an Lieferanten</h3>
+<table>
+  <tr><th>Nummer</th><th>Firma</th><th>Lieferant</th><th class="num">Stück</th><th>Erstellt</th><th>Status</th></tr>
+  {% for po in pos %}
+  <tr><td><a href="/einkauf/{{ po.id }}">{{ po.number }}</a></td><td>{{ po.company.name }}</td>
+      <td>{{ po.supplier.name }}</td><td class="num">{{ po.items|sum(attribute='qty_ordered') }}</td>
+      <td>{{ po.created_at|lokal('%d.%m.%Y') }}</td>
+      <td><span class="badge">{{ po_labels[po.status] }}</span></td></tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">Noch keine Bestellungen.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

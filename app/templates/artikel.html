@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ p.sku }} – Artikel{% endblock %}
+{% block content %}
+<p><a href="/lager">« Zurück zum Lager</a></p>
+{% if ok %}<div class="msg ok">{{ ok }}</div>{% endif %}
+<h1>{{ p.sku }}</h1>
+<p class="muted">{{ company.name }}</p>
+<form method="post" class="card form-grid">
+  <label class="wide">Bezeichnung<input name="name" value="{{ p.name }}"></label>
+  <label>EAN<input name="ean" value="{{ p.ean }}"></label>
+  <label>Marke<input name="brand" value="{{ p.brand }}"></label>
+  <label>Produktgruppe<input name="group" value="{{ p.group }}" list="groups"></label>
+  <label>Bestand<input name="stock" type="number" value="{{ p.stock }}"></label>
+  <label>Mindestbestand<input name="min_stock" type="number" value="{{ p.min_stock }}"></label>
+  <label>Nachbestellmenge<input name="reorder_qty" type="number" value="{{ p.reorder_qty }}"></label>
+  <label>Versandgewicht pro Stück (g)<input name="weight_g" type="number" value="{{ p.weight_g }}"></label>
+  <label>Lieferant
+    <select name="supplier_id"><option value="">– kein Lieferant –</option>
+      {% for s in suppliers %}<option value="{{ s.id }}" {{ 'selected' if p.supplier_id == s.id }}>{{ s.name }}</option>{% endfor %}
+    </select></label>
+  <label>Artikelnr. beim Lieferanten<input name="supplier_sku" value="{{ p.supplier_sku }}"></label>
+  <label>Einkaufspreis netto (€)<input name="purchase_price" value="{{ '%.2f'|format(p.purchase_price or 0) }}"></label>
+  <div class="wide"><button class="btn-primary">Speichern</button></div>
+</form>
+
+<h1 style="margin-top:26px">Stamm-Inhalt für alle Kanäle</h1>
+<p class="muted">Einmal pflegen, dann als Entwurf in alle verknüpften Angebote übernehmen. Jeder Kanal bekommt nur die Felder, die er kennt.
+Übertragen wird erst, wenn Sie es im jeweiligen Angebot bestätigen.</p>
+{% set work = master %}{% set fields = ["title", "bullets", "description", "keywords", "seo_title", "seo_description", "images"] %}
+{% set image_alt = True %}{% set limits = {"title": 200, "bullet": 500, "bullets": 5, "keywords": 250, "seo_title": 70, "seo_description": 320} %}
+<form method="post" action="/lager/artikel/{{ p.id }}/inhalt" class="card" style="display:grid;gap:12px">
+  {% include "_inhalt_felder.html" %}
+  <div class="actions">
+    <button name="speichern" value="1" class="btn-light">Nur speichern</button>
+    <button name="uebernehmen" value="1">Speichern und in {{ listings|length }} Angebot(e) als Entwurf übernehmen</button>
+  </div>
+</form>
+<div class="card">
+  <h3>Verknüpfte Angebote</h3>
+  {% for l in listings %}<p><a href="/inhalte/{{ l.id }}">{{ names.get(l.account_key, l.account_key) }} · {{ l.sku }}</a>
+    {% if l.draft %}<span class="badge b-neu">Entwurf</span>{% endif %}</p>
+  {% else %}<p class="muted">Noch keine. Unter <a href="/inhalte">Inhalte</a> die Angebote der Kanäle abrufen.</p>{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,55 @@
+{# Gemeinsame Eingabefelder für Stamm-Inhalt und Kanal-Entwurf. Erwartet: work, fields, image_alt, limits #}
+{% if "title" in fields %}
+<label>Titel {% if limits.title %}<span class="muted cnt" data-max="{{ limits.title }}"></span>{% endif %}
+  <input name="title" value="{{ work.title }}" class="counted" style="width:100%"></label>
+{% endif %}
+{% if "bullets" in fields %}
+<div><strong style="font-size:13px;color:#47525e">Bullet Points</strong>
+  {% for i in range(1, (limits.bullets or 5) + 1) %}
+  <label style="margin-top:6px">{{ i }}. {% if limits.bullet %}<span class="muted cnt" data-max="{{ limits.bullet }}"></span>{% endif %}
+    <textarea name="bullet_{{ i }}" rows="2" class="counted" style="width:100%">{{ work.bullets[i-1] if work.bullets|length >= i else "" }}</textarea></label>
+  {% endfor %}
+</div>
+{% endif %}
+{% if "description" in fields %}
+<label>Beschreibung {% if limits.description %}<span class="muted cnt" data-max="{{ limits.description }}"></span>{% endif %}
+  <textarea name="description" rows="8" class="counted" style="width:100%">{{ work.description }}</textarea></label>
+{% endif %}
+{% if "keywords" in fields %}
+<label>Keywords / Suchbegriffe {% if limits.keywords %}<span class="muted cnt" data-max="{{ limits.keywords }}"></span>{% endif %}
+  <input name="keywords" value="{{ work.keywords }}" class="counted" style="width:100%"></label>
+{% endif %}
+{% if "seo_title" in fields %}
+<label>SEO-Titel (Suchmaschinen) {% if limits.seo_title %}<span class="muted cnt" data-max="{{ limits.seo_title }}"></span>{% endif %}
+  <input name="seo_title" value="{{ work.seo_title }}" class="counted" style="width:100%"></label>
+{% endif %}
+{% if "seo_description" in fields %}
+<label>SEO-Beschreibung {% if limits.seo_description %}<span class="muted cnt" data-max="{{ limits.seo_description }}"></span>{% endif %}
+  <textarea name="seo_description" rows="2" class="counted" style="width:100%">{{ work.seo_description }}</textarea></label>
+{% endif %}
+{% if "images" in fields %}
+<div><strong style="font-size:13px;color:#47525e">Bilder{% if image_alt %} und Bildbeschreibungen{% endif %}</strong>
+  <p class="muted" style="margin:2px 0 6px">Reihenfolge = Reihenfolge im Shop, das erste ist das Hauptbild. Neue Bilder als öffentliche https-Adresse eintragen.
+  {% if not image_alt %}Dieser Kanal kennt keine Bildbeschreibungen.{% endif %}</p>
+  {% set imgs = work.images + [{"url": "", "alt": "", "id": ""}, {"url": "", "alt": "", "id": ""}] %}
+  {% for img in imgs %}
+  <div style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px">
+    <div style="width:56px;height:56px;flex-shrink:0;border:1px solid #e1e5ea;border-radius:6px;background:#fafbfc">
+      {% if img.url %}<img src="{{ img.url }}" alt="" style="width:100%;height:100%;object-fit:contain">{% endif %}</div>
+    <div style="flex:1;display:grid;gap:4px">
+      <input name="img_url_{{ loop.index0 }}" value="{{ img.url }}" placeholder="https://… (neues Bild)">
+      {% if image_alt %}<input name="img_alt_{{ loop.index0 }}" value="{{ img.alt }}" placeholder="Bildbeschreibung (Alt-Text)">{% endif %}
+      <input type="hidden" name="img_id_{{ loop.index0 }}" value="{{ img.id }}">
+    </div>
+  </div>
+  {% endfor %}
+  <p class="muted">Bild entfernen: Adresse leeren.</p>
+</div>
+{% endif %}
+<script>
+  document.querySelectorAll('.counted').forEach(el => {
+    const lab = el.closest('label'), cnt = lab && lab.querySelector('.cnt'); if (!cnt) return;
+    const upd = () => { const n = el.value.length, m = +cnt.dataset.max; cnt.textContent = n + ' / ' + m; cnt.style.color = n > m ? '#c0392b' : ''; };
+    el.addEventListener('input', upd); upd();
+  });
+</script>

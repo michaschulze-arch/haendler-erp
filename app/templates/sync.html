@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Abruf & Konten</h1>
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+<div class="filters">
+  <form method="post" action="/abruf"><button>Jetzt alle Konten abrufen</button></form>
+  <form method="post" action="/versandmeldung"><button class="btn-light">Trackingnummern jetzt melden</button></form>
+  <span class="muted">Automatischer Abruf und Versandmeldung alle {{ interval }} Minuten</span>
+</div>
+<div class="table-wrap"><table>
+  <tr><th>Konto</th><th>Firma</th><th>Kanal</th><th>Letzter Abruf</th><th>Ergebnis</th></tr>
+  {% for a in accounts %}
+  {% set st = states.get(a.key) %}
+  <tr>
+    <td>{{ a.name }}<br><span class="muted">{{ a.key }}</span></td>
+    <td>{{ a.company }}</td>
+    <td>{{ a.channel|capitalize }}{% if not a.active %} <span class="muted">(inaktiv)</span>{% endif %}
+      <br><span class="muted">{% for c in caps.get(a.key, []) %}{{ cap_labels[c] }}{{ ' · ' if not loop.last }}{% endfor %}</span></td>
+    <td>{{ st.last_sync|lokal('%d.%m.%Y %H:%M') if st and st.last_sync else '–' }}</td>
+    <td>
+      {% if st and st.last_error %}<span class="err">{{ st.last_error }}</span>
+      {% elif st %}<span class="ok">OK, {{ st.last_count }} Bestellungen</span>
+      {% else %}<span class="muted">noch nicht abgerufen</span>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table></div>
+{% endblock %}

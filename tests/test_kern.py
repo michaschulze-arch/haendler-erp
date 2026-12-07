@@ -1,0 +1,55 @@
+"""Grundlegende Tests: Steuer, Rechnungssummen, Adressen, Import, Schnittstellen."""
+from decimal import Decimal
+from types import SimpleNamespace as NS
+
+from app import importer
+from app.connectors import CONNECTORS
+from app.invoicing import build_lines, tax_for
+from app.shipping.dhl import build_consignee, split_street
+
+
+def test_steuersaetze():
+    assert tax_for("DE", {})[0] == Decimal("19")
+    assert tax_for("AT", {})[0] == Decimal("20")
+    assert tax_for("AT", {"oss": False})[0] == Decimal("19")
+    rate, cat, note = tax_for("CH", {})
+    assert rate == 0 and cat == "G" and "Ausfuhr" in note
+
+
+def test_rechnungssummen_stimmen_exakt():
+    o = NS(items=[NS(sku="A", title="A", unit_price=19.95, quantity=2),
+                  NS(sku="B", title="B", unit_price=16.90, quantity=1)], total=61.75)
+    lines, taxes, net, tax, gross = build_lines(o, Decimal("19"))
+    assert gross == Decimal("61.75")
+    assert net + tax == gross
+    assert sum(Decimal(l["net"]) for l in lines) == net
+    assert lines[-1]["title"] == "Versandkosten"
+
+
+def test_rabatt_zeile():
+    o = NS(items=[NS(sku="A", title="A", unit_price=20, quantity=1)], total=15)
+    lines, *_ , gross = build_lines(o, Decimal("19"))
+    assert lines[-1]["title"] == "Rabatt" and gross == Decimal("15.00")
+
+
+def test_strasse_und_packstation():
+    assert split_street("Musterstraße 12a") == ("Musterstraße", "12a")
+    assert split_street("12 Rue de la Paix") == ("Rue de la Paix", "12")
+    o = NS(ship_name="Max", buyer_name="", ship_street="Packstation 123", ship_street2="12345678",
+           ship_company="", ship_zip="12345", ship_city="Musterstadt", ship_country="DE",
+           buyer_email="", ship_phone="")
+    c = build_consignee(o, False)
+    assert c["lockerID"] == 123 and c["postNumber"] == "12345678"
+
+
+def test_csv_import_erkennt_spalten():
+    header, rows = importer.parse("Artikelnummer;Bezeichnung;Gewicht (kg);EK netto\nA1;Socke;0,18;4,35\n")
+    m = importer.detect(header)
+    recs = importer.records(header, rows, m)
+    assert recs == [{"sku": "A1", "name": "Socke", "weight_g": 180, "purchase_price": 4.35}]
+
+
+def test_schnittstellen_werden_automatisch_gefunden():
+    assert {"amazon", "shopify", "ebay", "otto"} <= set(CONNECTORS)
+    assert "vorlage" not in CONNECTORS
+    assert "listings_write" in CONNECTORS["amazon"].capabilities()

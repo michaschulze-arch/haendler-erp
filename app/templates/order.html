@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/bestellungen">« Zurück zu den Bestellungen</a></p>
+<h1>{{ o.external_id }} <span class="badge b-{{ o.status }}">{{ status_labels.get(o.status, o.status) }}</span></h1>
+<div class="grid">
+  <div class="card">
+    <strong>Bestellung</strong><br>
+    Datum: {{ o.order_date|lokal('%d.%m.%Y %H:%M') }}<br>
+    Firma: {{ o.company.name }}<br>
+    Konto: {{ account.name if account else o.account_key }} ({{ o.channel|capitalize }})<br>
+    Status beim Marktplatz: {{ o.channel_status }}<br>
+    {% if o.is_prime %}<strong>Prime-Bestellung</strong><br>{% endif %}
+    Summe: {{ '%.2f'|format(o.total) }} {{ o.currency }}
+  </div>
+  <div class="card">
+    <strong>Lieferadresse</strong><br>
+    {{ o.ship_name }}<br>
+    {% if o.ship_company %}{{ o.ship_company }}<br>{% endif %}
+    {{ o.ship_street }}<br>
+    {% if o.ship_street2 %}{{ o.ship_street2 }}<br>{% endif %}
+    {{ o.ship_zip }} {{ o.ship_city }}<br>{{ o.ship_country }}
+    {% if o.ship_phone %}<br>Tel.: {{ o.ship_phone }}{% endif %}
+    {% if o.buyer_email %}<br><span class="muted">{{ o.buyer_email }}</span>{% endif %}
+  </div>
+  <div class="card">
+    <strong>DHL-Versand</strong>
+    {% if o.last_error %}<div class="msg err">{{ o.last_error }}</div>{% endif %}
+    {% if o.tracking_number %}
+      <p>Sendungsnummer: <strong>{{ o.tracking_number }}</strong><br>
+         <span class="muted">{{ o.dhl_account }} · {{ products.get(o.dhl_product, o.dhl_product) }} ·
+         {{ o.label_created_at|lokal }}</span><br>
+         {% if o.tracking_reported %}<span class="ok">an Marktplatz gemeldet</span>
+         {% else %}<span class="muted">wird beim nächsten Abruf an den Marktplatz gemeldet</span>{% endif %}</p>
+      <a class="btn" href="/bestellung/{{ o.id }}/label.pdf" target="_blank">Label drucken</a>
+      {% if o.status == "label_erstellt" and not o.tracking_reported %}
+      <form method="post" action="/bestellung/{{ o.id }}/storno" class="inline"
+            onsubmit="return confirm('Label bei DHL stornieren?')"><button class="btn-danger">Label stornieren</button></form>
+      {% endif %}
+    {% elif o.status == "neu" %}
+      {% if dhl_accounts %}
+      <form method="post" action="/bestellung/{{ o.id }}/label" style="margin-top:8px; display:grid; gap:6px">
+        <select name="dhl_key">
+          {% for d in dhl_accounts %}<option value="{{ d.key }}" {{ 'selected' if default_dhl and d.key == default_dhl.key }}>{{ d.name }}{{ ' (Test)' if d.sandbox }}</option>{% endfor %}
+        </select>
+        <select name="product">
+          {% for k, v in products.items() %}<option value="{{ k }}" {{ 'selected' if k == product }}>{{ v }}</option>{% endfor %}
+        </select>
+        <label>Gewicht in g <input name="weight_g" type="number" value="{{ weight or 500 }}" style="width:100px"></label>
+        <button>DHL-Label erstellen</button>
+      </form>
+      {% else %}<p class="muted">Noch kein DHL-Konto in config.yaml eingetragen.</p>{% endif %}
+    {% else %}<p class="muted">Kein Label nötig.</p>{% endif %}
+  </div>
+  <div class="card">
+    <strong>Rechnung</strong>
+    {% for inv in invoices %}
+      <p><a href="/rechnung/{{ inv.id }}.pdf" target="_blank">{{ inv.number }}</a>
+         {{ 'Rechnungskorrektur' if inv.kind == 'korrektur' else '' }} · {{ '%.2f'|format(inv.gross) }} €<br>
+         <span class="muted">{{ inv.created_at|lokal }}
+         {% if inv.emailed_at %} · per E-Mail zugestellt{% endif %}{% if inv.uploaded_at %} · an Amazon hochgeladen{% endif %}</span>
+         {% if inv.last_error %}<br><span class="err">{{ inv.last_error[:150] }}</span>{% endif %}</p>
+    {% endfor %}
+    {% if not o.invoice_number and account and account.invoices and o.status != "storniert" %}
+      <form method="post" action="/bestellung/{{ o.id }}/rechnung"><button>Rechnung erstellen</button></form>
+    {% elif account and not account.invoices %}<p class="muted">Für dieses Konto werden keine Rechnungen erstellt.</p>{% endif %}
+    {% if invoices %}<p><a href="/rechnungen?q={{ invoices[-1].number }}">Zustellen oder korrigieren …</a></p>{% endif %}
+  </div>
+  <div class="card">
+    <strong>Status ändern</strong>
+    <form method="post" action="/bestellung/{{ o.id }}/status" style="margin-top:8px">
+      <select name="status">
+        {% for k, v in status_labels.items() %}<option value="{{ k }}" {{ 'selected' if o.status == k }}>{{ v }}</option>{% endfor %}
+      </select>
+      <button>Speichern</button>
+    </form>
+    <p class="muted">Nur für Sonderfälle, z. B. wenn außerhalb versendet wurde.</p>
+  </div>
+</div>
+<div class="table-wrap"><table>
+  <tr><th>Menge</th><th>SKU</th><th>Artikel</th><th class="num">Einzelpreis</th><th class="num">Gesamt</th></tr>
+  {% for i in o.items %}
+  <tr><td>{{ i.quantity }}</td><td>{{ i.sku }}</td><td>{{ i.title }}</td>
+      <td class="num">{{ '%.2f'|format(i.unit_price) }}</td>
+      <td class="num">{{ '%.2f'|format(i.unit_price * i.quantity) }}</td></tr>
+  {% endfor %}
+</table></div>
+{% endblock %}

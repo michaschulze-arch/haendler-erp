@@ -1,0 +1,118 @@
+# app_name: "Händler-ERP"      # Name oben links in der Oberfläche
+# Kopieren nach config.yaml und ausfüllen. Diese Datei enthält Zugangsdaten:
+# nur auf dem Server speichern, nicht weitergeben (chmod 600 config.yaml).
+
+web:
+  user: admin
+  password: "BITTE-AENDERN-langes-passwort"
+
+sync_interval_minutes: 10   # wie oft abgerufen wird
+initial_days: 14            # beim allerersten Abruf so viele Tage zurück
+invoice_on_label: false     # true = Rechnung automatisch beim Erstellen des DHL-Labels
+invoice_auto_deliver: false # true = Rechnung danach automatisch zustellen (E-Mail bzw. Amazon-Upload)
+
+companies:
+  - key: muster
+    name: Muster GmbH
+    address:                       # Briefkopf auf Bestellungen an Lieferanten
+      - "Musterstraße 1"
+      - "12345 Musterstadt"
+    email: "einkauf@ihre-domain.de"   # Antwortadresse + Kopie jeder Lieferantenbestellung
+    invoice:                       # Angaben für Rechnungen (Pflichtangaben § 14 UStG)
+      prefix: "RE-"                # ergibt z. B. RE-SCHU-2026-00001
+      prefix_correction: "RK-"     # Rechnungskorrekturen
+      street: "Musterstraße 1"
+      zip: "12345"
+      city: "Musterstadt"
+      vat_id: "DE000000000"        # USt-IdNr.
+      tax_number: "00/000/00000"   # Steuernummer
+      oss: true                    # EU-Privatkunden: Steuersatz des Lieferlandes (OSS)
+      # vat_rates: {AT: 20}        # nur falls sich ein Steuersatz ändert
+      footer:
+        - "Geschäftsführer: Vorname Nachname · Amtsgericht Kiel HRB 0000"
+        - "Bank: Musterbank · IBAN DE00 0000 0000 0000 0000 00"
+    smtp:                          # Postausgangsserver für Lieferantenbestellungen und Rechnungen
+      host: "smtp.ihr-anbieter.de"
+      port: 587                    # 587 = STARTTLS, 465 = SSL
+      user: "einkauf@ihre-domain.de"
+      password: "xxxx"
+      from: "einkauf@ihre-domain.de"
+
+    # DHL-Konten dieser Firma. Mehrere möglich; das erste ist Standard.
+    dhl:
+      - key: muster-dhl
+        name: DHL Muster GmbH
+        sandbox: true              # true = DHL-Testsystem; für echte Labels auf false
+        api_key: "API-KEY-AUS-DEVELOPER.DHL.COM"
+        user: "user-valid"                    # Testsystem; echt: Systembenutzer aus dem Geschäftskundenportal
+        password: "SandboxPasswort2023!"      # Testsystem; echt: Passwort des Systembenutzers
+        billing_numbers:           # Abrechnungsnummern (14-stellig) aus dem Geschäftskundenportal
+          V01PAK: "33333333330101"     # DHL Paket (Testnummer)
+          V62KP: "33333333336201"      # DHL Kleinpaket (Testnummer)
+          V53WPAK: "33333333335301"    # Paket International (Testnummer)
+        product_domestic: V01PAK
+        product_international: V53WPAK
+        default_weight_g: 500      # wenn beim Artikel kein Gewicht hinterlegt ist
+        packaging_weight_g: 50     # Karton/Versandtasche
+        # print_format: "910-300-700"   # Etikettenformat, ohne Angabe gilt die Einstellung im Portal
+        send_email: false          # Kunden-E-Mail an DHL übergeben (nur mit Einwilligung)
+        shipper:                   # Absender auf dem Label
+          name1: "Muster GmbH"
+          addressStreet: "Musterstraße"
+          addressHouse: "1"
+          postalCode: "12345"
+          city: "Musterstadt"
+          country: "DEU"
+          email: "versand@ihre-domain.de"
+
+    accounts:
+      - key: muster-demo          # Testkonto mit erfundenen Bestellungen, später löschen
+        channel: demo
+        name: Testdaten
+        credentials: {seed: 1, count: 8}
+
+      - key: muster-amazon-1
+        channel: amazon
+        name: Amazon Hauptkonto
+        active: false
+        # dhl: muster-dhl         # optional: anderes DHL-Konto für dieses Verkaufskonto
+        invoices: true             # Rechnungen erstellen (Standard: ja, bei OTTO: nein)
+        invoice_delivery: amazon_upload   # keine | email | amazon_upload              # auf true setzen, wenn Zugangsdaten eingetragen sind
+        credentials:
+          client_id: "amzn1.application-oa2-client.xxxx"
+          client_secret: "xxxx"
+          refresh_token: "Atzr|xxxx"
+          marketplace_ids: ["A1PA6795UKMFR9"]   # Amazon.de
+          seller_id: "A1XXXXXXXXXXXX"  # Händler-ID (Seller Central > Einstellungen > Kontoinformationen), für Inhalte
+          language_tag: "de_DE"
+
+      - key: muster-shopify
+        channel: shopify
+        name: Shopify-Shop
+        active: false
+        credentials:
+          shop: "mein-shop"        # aus mein-shop.myshopify.com
+          access_token: "shpat_xxxx"
+          notify_customer: true    # Versandbestätigung von Shopify an den Kunden
+
+      - key: muster-ebay
+        channel: ebay
+        name: eBay
+        active: false
+        credentials:
+          client_id: "xxxx"
+          client_secret: "xxxx"
+          refresh_token: "v^1.1#xxxx"
+
+      - key: muster-otto
+        channel: otto
+        name: OTTO Market
+        active: false
+        credentials:
+          client_id: "xxxx"
+          client_secret: "xxxx"
+
+  - key: zweitfirma              # weitere Firmen einfach anhängen
+    name: Zweite Firma GmbH
+    dhl: []
+    accounts: []
