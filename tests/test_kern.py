@@ -53,3 +53,13 @@ def test_schnittstellen_werden_automatisch_gefunden():
     assert {"amazon", "shopify", "ebay", "otto"} <= set(CONNECTORS)
     assert "vorlage" not in CONNECTORS
     assert "listings_write" in CONNECTORS["amazon"].capabilities()
+
+
+def test_datev_erloskonten():
+    from app.accounting import _revenue_account
+    a = {"konten": {"inland": "8400", "eu_oss": "8320", "ausfuhr": "8120"}, "oss_konten": {"FR": "8321"}}
+    inv = lambda c, r: NS(customer={"country": c}, taxes=[{"rate": r}])
+    assert _revenue_account(a, inv("DE", "19")) == "8400"
+    assert _revenue_account(a, inv("AT", "20")) == "8320"
+    assert _revenue_account(a, inv("FR", "20")) == "8321"
+    assert _revenue_account(a, inv("CH", "0")) == "8120"

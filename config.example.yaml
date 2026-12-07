@@ -31,6 +31,19 @@ companies:
       footer:
         - "Geschäftsführer: Vorname Nachname · Amtsgericht Kiel HRB 0000"
         - "Bank: Musterbank · IBAN DE00 0000 0000 0000 0000 00"
+    datev:                         # für den DATEV-Export (mit dem Steuerbüro abstimmen)
+      berater: 0                   # Beraternummer
+      mandant: 0                   # Mandantennummer
+      skr: "03"                    # Kontenrahmen 03 oder 04
+      wj_beginn: "0101"            # Beginn Wirtschaftsjahr (TTMM)
+      sachkontenlaenge: 4
+      konten:                      # Standard SKR03: inland 8400, eu_oss 8320, ausfuhr 8120, debitor 10000
+        inland: "8400"
+        eu_oss: "8320"
+        ausfuhr: "8120"
+        debitor: "10000"
+      # oss_konten: {AT: "8321"}   # optional eigenes Erlöskonto je EU-Land
+      # debitoren: {muster-amazon-1: "10001"}   # optional eigener Debitor je Verkaufskonto
     smtp:                          # Postausgangsserver für Lieferantenbestellungen und Rechnungen
       host: "smtp.ihr-anbieter.de"
       port: 587                    # 587 = STARTTLS, 465 = SSL

@@ -9,6 +9,7 @@ Open-Source-Warenwirtschaft für Online-Händler, mehrere Firmen in einer Instal
 - **DHL-Versand:** Labels im Sammeldruck, mehrere DHL-Konten, Trackingnummer automatisch an die Marktplätze
 - **Bestandsabgleich** an Amazon, Shopify, eBay und OTTO (pro Konto aus / Vorschau / automatisch)
 - **Lager & Einkauf:** Bestände, Mindestbestände, Bestellvorschläge, Lieferantenbestellungen erst nach Bestätigung, Wareneingang
+- **Buchhaltung:** Monatspaket je Firma mit DATEV-Buchungsstapel, Rechnungsausgangsbuch, OSS-Übersicht und PDFs
 - **Rechnungen:** fortlaufende Nummern, OSS, E-Rechnung (ZUGFeRD/Factur-X EN 16931), GoBD-Archiv, Rechnungskorrektur
 - **Inhalte & Angebote:** Titel, Bullet Points, Beschreibung, Keywords, Bilder und Bildbeschreibungen abrufen, bearbeiten, prüfen und übertragen
 - **CSV-Import** von Artikeln (Billbee, JTL, Tricoma, Shopify, Lieferantenlisten)

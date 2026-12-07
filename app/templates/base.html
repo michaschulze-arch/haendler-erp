@@ -97,6 +97,7 @@
   <a href="/bestellungen" class="{{ 'on' if p.startswith('/bestellung') or p.startswith('/druck') }}">Bestellungen
      {% if nav.open %}<span class="count">{{ nav.open }}</span>{% endif %}</a>
   <a href="/rechnungen" class="{{ 'on' if p.startswith('/rechnung') }}">Rechnungen</a>
+  <a href="/buchhaltung" class="{{ 'on' if p.startswith('/buchhaltung') }}">Buchhaltung</a>
   <a href="/inhalte" class="{{ 'on' if p.startswith('/inhalte') }}">Inhalte & Angebote</a>
   <a href="/lager" class="{{ 'on' if p.startswith('/lager') }}">Artikel & Lager
      {% if nav.low %}<span class="count info">{{ nav.low }}</span>{% endif %}</a>

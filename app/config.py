@@ -49,6 +49,7 @@ class CompanyConfig:
     email: str = ""                               # Antwortadresse für Lieferanten
     smtp: dict = field(default_factory=dict)      # Mailversand (Lieferanten, Rechnungen)
     invoice: dict = field(default_factory=dict)   # Rechnungsdaten (USt-IdNr., Fußzeile, OSS ...)
+    datev: dict = field(default_factory=dict)     # Berater-/Mandantennummer, SKR, Konten
 
 
 @dataclass
@@ -70,7 +71,7 @@ def load_config(path: str = CONFIG_PATH) -> Config:
         data = yaml.safe_load(f)
     companies = [CompanyConfig(key=c["key"], name=c["name"], address=c.get("address", []),
                                email=c.get("email", ""), smtp=c.get("smtp", {}),
-                               invoice=c.get("invoice", {}))
+                               invoice=c.get("invoice", {}), datev=c.get("datev", {}))
                  for c in data["companies"]]
     accounts, dhl_accounts = [], []
     for c in data["companies"]:

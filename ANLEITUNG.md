@@ -193,6 +193,25 @@ eintragen (siehe Beispiel).
   (Tax Invoicing). Er ist noch nicht mit echtem Zugang getestet.
 - **Bitte vor dem Echtbetrieb** eine Probe-Rechnung mit Ihrem Steuerbüro abstimmen.
 
+## 7a. Buchhaltung: Monatspaket für das Steuerbüro
+
+Unter **Buchhaltung** Firma und Monat wählen. Standard ist der Vormonat. Sie
+sehen die Summen nach Land und Steuersatz. **Monatspaket herunterladen** liefert
+eine ZIP-Datei mit:
+
+- **EXTF_Buchungsstapel…csv**: DATEV-Import (Buchungsstapel) aller Rechnungen.
+  Korrekturen sind als Gegenbuchung enthalten.
+- **Rechnungsausgangsbuch…csv**: alle Rechnungen mit Netto, Steuer, Brutto,
+  Land, Kanal und der Prüfsumme der PDFs
+- **OSS-Uebersicht…csv**: Summen je Lieferland und Steuersatz für die OSS-Meldung
+- **Rechnungen/**: alle PDFs des Monats mit eingebetteter E-Rechnung
+
+Pro Firma in `config.yaml` unter `datev:` Berater- und Mandantennummer,
+Kontenrahmen (SKR03/04) und die Konten eintragen. **Bitte die Kontenzuordnung
+einmal mit dem Steuerbüro abstimmen.** Die Standardkonten sind ein Vorschlag:
+SKR03 8400 Inland, 8320 EU-OSS, 8120 Ausfuhr, Debitor 10000. Je EU-Land und je
+Verkaufskonto lassen sich eigene Konten festlegen.
+
 ## 8. Inhalte & Angebote (Titel, Bullet Points, Bilder, Bildbeschreibungen)
 
 1. **Inhalte & Angebote → Jetzt abrufen** liest alle Angebote eines Kontos. Bei
@@ -285,6 +304,6 @@ Den Ordner `data/` (Label-PDFs und **Rechnungsarchiv**, 8 Jahre aufbewahren) unb
 
 ## Was als Nächstes kommt
 
-- **Stufe 5:** DATEV-Export und monatlicher Belegabruf
+- Monatlicher Abruf der Marktplatz-Abrechnungen (Amazon, eBay, OTTO, PayPal) ins Monatspaket
 - Inhaltspflege für eBay und OTTO, weitere Marktplätze und Kassensysteme
 - Verkäuferseitiges Prime (Amazon „Versand kaufen“)

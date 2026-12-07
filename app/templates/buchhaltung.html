@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Buchhaltung{% endblock %}
+{% block content %}
+<h1>Buchhaltung</h1>
+{% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') else 'ok' }}">{{ msg }}</div>{% endif %}
+<form class="filters" method="get">
+  <select name="company" onchange="this.form.submit()">
+    {% for c in companies %}<option value="{{ c.key }}" {{ 'selected' if comp and c.key == comp.key }}>{{ c.name }}</option>{% endfor %}
+  </select>
+  <input type="month" name="monat" value="{{ monat }}" onchange="this.form.submit()">
+</form>
+{% if comp %}
+<div class="tiles">
+  <div class="tile"><div class="n">{{ rows|length }}</div><div class="l">Rechnungen und Korrekturen</div></div>
+  {% set g = namespace(net=0, tax=0, gross=0) %}
+  {% for r in summary %}{% set g.net = g.net + r.net %}{% set g.tax = g.tax + r.tax %}{% set g.gross = g.gross + r.gross %}{% endfor %}
+  <div class="tile"><div class="n">{{ '%.2f'|format(g.net) }} €</div><div class="l">Netto</div></div>
+  <div class="tile"><div class="n">{{ '%.2f'|format(g.tax) }} €</div><div class="l">Umsatzsteuer</div></div>
+  <div class="tile"><div class="n">{{ '%.2f'|format(g.gross) }} €</div><div class="l">Brutto</div></div>
+</div>
+<div class="card">
+  <h3>Monatspaket für das Steuerbüro</h3>
+  <p>Eine ZIP-Datei mit DATEV-Buchungsstapel, Rechnungsausgangsbuch, OSS-Übersicht und allen Rechnungs-PDFs (inkl. E-Rechnung).</p>
+  {% if not datev_ok %}<p class="err">Für {{ comp.name }} fehlen noch Berater- und Mandantennummer (config.yaml → datev). Das Paket geht trotzdem, der DATEV-Import braucht sie aber.</p>{% endif %}
+  {% if rows %}<a class="btn" href="/buchhaltung/paket?company={{ comp.key }}&monat={{ monat }}">Monatspaket herunterladen</a>
+  {% else %}<p class="muted">Keine Rechnungen in diesem Monat.</p>{% endif %}
+</div>
+{% if summary %}
+<div class="table-wrap">
+<table>
+  <tr><th>Land</th><th>Steuersatz</th><th class="num">Anzahl</th><th class="num">Netto</th><th class="num">Steuer</th><th class="num">Brutto</th><th>Art</th></tr>
+  {% for r in summary %}
+  <tr><td>{{ r.country }}</td><td>{{ r.rate }} %</td><td class="num">{{ r.n }}</td>
+      <td class="num">{{ '%.2f'|format(r.net) }}</td><td class="num">{{ '%.2f'|format(r.tax) }}</td><td class="num">{{ '%.2f'|format(r.gross) }}</td>
+      <td>{{ 'Inland' if r.country == 'DE' else ('Ausfuhr, steuerfrei' if r.rate in ['0', '0.0'] else 'EU-OSS') }}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

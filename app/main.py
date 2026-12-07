@@ -25,6 +25,7 @@ from .connectors import CAPABILITY_LABELS, CONNECTORS
 from .models import (Company, Invoice, Listing, Order, OrderItem, Product, PurchaseOrder, Supplier,
                      SyncState)
 from . import content as inhalte
+from . import accounting as buchhaltung
 from . import importer
 from . import stock_sync as bestand
 from . import invoicing as rechnung
@@ -774,3 +775,35 @@ def stock_sync_send(konto: str = Form(...), bestaetigt: str = Form(""), alle: st
             except Exception as e:
                 msg = f"Fehler: {e}"
     return RedirectResponse(f"/bestand?konto={quote(konto)}&msg=" + quote(msg), 303)
+
+
+# ---------------- Buchhaltung ----------------
+
+@app.get("/buchhaltung", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def accounting_page(request: Request, company: str = "", monat: str = "", msg: str = ""):
+    if not monat:
+        now = datetime.now(BERLIN)
+        y, m_ = (now.year, now.month - 1) if now.month > 1 else (now.year - 1, 12)
+        monat = f"{y}-{m_:02d}"  # Standard: Vormonat
+    with SessionLocal() as s:
+        companies = s.scalars(select(Company).order_by(Company.name)).all()
+        comp = next((c for c in companies if c.key == company), companies[0] if companies else None)
+        rows = buchhaltung.load_invoices(s, comp, monat) if comp else []
+    summary = buchhaltung.oss_summary(rows)
+    cc = next((c for c in cfg.companies if comp and c.key == comp.key), None)
+    datev_ok = bool(cc and cc.datev.get("berater") and cc.datev.get("mandant"))
+    return render(request, "buchhaltung.html", companies=companies, comp=comp, monat=monat, rows=rows,
+                  summary=summary, msg=msg, datev_ok=datev_ok)
+
+
+@app.get("/buchhaltung/paket", dependencies=[Depends(auth)])
+def accounting_zip(company: str, monat: str):
+    if not re.fullmatch(r"\d{4}-\d{2}", monat):
+        raise HTTPException(400)
+    with SessionLocal() as s:
+        try:
+            name, data = buchhaltung.month_package(cfg, s, company, monat)
+        except buchhaltung.AccountingError as e:
+            return RedirectResponse(f"/buchhaltung?company={quote(company)}&monat={monat}&msg=" + quote(f"Fehler: {e}"), 303)
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
