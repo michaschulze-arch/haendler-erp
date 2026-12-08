@@ -63,3 +63,11 @@ def test_datev_erloskonten():
     assert _revenue_account(a, inv("AT", "20")) == "8320"
     assert _revenue_account(a, inv("FR", "20")) == "8321"
     assert _revenue_account(a, inv("CH", "0")) == "8120"
+
+
+def test_einstellungen_verschluesselt():
+    from app.settings import _fernet, clean
+    cfg = NS(secret="test")
+    token = _fernet(cfg).encrypt(b'{"x": "geheim"}').decode()
+    assert "geheim" not in token and _fernet(cfg).decrypt(token.encode()) == b'{"x": "geheim"}'
+    assert clean("BITTE EINTRAGEN") == "" and clean("DE123") == "DE123"

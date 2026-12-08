@@ -19,6 +19,9 @@ COUNTRY = {"DEU": "DE", "AUT": "AT", "DE": "DE", "AT": "AT"}  # OTTO liefert ISO
 
 class OttoConnector(Connector):
     channel = "otto"
+    title = "OTTO Market"
+    fields = [("client_id", "Client-ID", "text"), ("client_secret", "Client-Secret", "secret")]
+    help = "OTTO-Partner-Portal → Schnittstellen / API → Zugangsdaten anlegen. (Noch nicht mit echtem Zugang getestet – Fehlermeldung bitte schicken.)"
 
     def _token(self, client, scope: str | None = None) -> str:
         r = client.post(f"{BASE}/v1/token", data={

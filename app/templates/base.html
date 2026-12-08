@@ -106,6 +106,7 @@
   <a href="/einkauf" class="{{ 'on' if p.startswith('/einkauf') }}">Einkauf
      {% if nav.drafts %}<span class="count info">{{ nav.drafts }}</span>{% endif %}</a>
   <a href="/lieferanten" class="{{ 'on' if p.startswith('/lieferanten') }}">Lieferanten</a>
+  <a href="/einstellungen" class="{{ 'on' if p.startswith('/einstellungen') }}">Einstellungen</a>
   <a href="/abruf" class="{{ 'on' if p.startswith('/abruf') }}">Abruf & Konten
      {% if nav.sync_errors %}<span class="count">!</span>{% endif %}</a>
   <div class="powered">Powered by <a href="{{ attribution_url }}" target="_blank" rel="noopener">{{ attribution_text }}</a></div>

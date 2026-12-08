@@ -13,13 +13,20 @@
   <a class="tile" href="/bestellungen?status=&konto={{ sh.key }}"><div class="n">{{ info.orders }}</div><div class="l">Bestellungen</div></a>
   <div class="tile {{ 'bad' if info.missing else '' }}"><div class="n">{{ 'Gesperrt' if info.missing else 'Offen' }}</div><div class="l">{{ 'Pflichttexte fehlen' if info.missing else 'Bestellen möglich' }}</div></div>
 </div>
+<div class="card">
+  <h3>Startklar?</h3>
+  {% for ok, text, link in info.checks %}
+  <p style="margin:4px 0">{% if ok %}<span class="ok">✓</span>{% else %}<span class="err">✗</span>{% endif %} {{ text }}
+    {% if not ok and link %} – <a href="{{ link }}">jetzt eintragen</a>{% endif %}</p>
+  {% endfor %}
+</div>
 {% if info.missing %}<div class="msg err">Bestellen ist erst möglich, wenn diese Texte eingetragen sind: {{ info.missing|join(', ') }}.
 Bitte rechtssichere Texte verwenden, z. B. von Händlerbund, IT-Recht Kanzlei oder Ihrem Anwalt.</div>{% endif %}
 
 <div class="card">
   <h3>Zahlungsarten</h3>
   <p>{% for k, p in providers.items() %}<span class="badge {{ 'b-versendet' if k in sh.payments else '' }}">{{ '✓' if k in sh.payments else '–' }} {{ p.title }}</span> {% endfor %}</p>
-  <p class="muted">Ein- und ausschalten unter <code>payments:</code> beim Shop in config.yaml (Zugangsdaten von PayPal bzw. Stripe).</p>
+  <p><a class="btn btn-light" href="/einstellungen?tab=zahlung">Zahlungsarten einrichten</a></p>
 </div>
 
 <div class="card">

@@ -28,6 +28,14 @@ class AmazonConnector(Connector):
     content_fields = {"title", "bullets", "description", "keywords", "images"}
     image_alt = False   # Amazon kennt keine Bildbeschreibungen
     limits = {"title": 200, "bullet": 500, "bullets": 5, "description": 2000, "keywords": 250}
+    fields = [("client_id", "LWA Client-ID (amzn1.application-oa2-client…)", "text"),
+              ("client_secret", "LWA Client-Secret", "secret"),
+              ("refresh_token", "Refresh-Token (Atzr|…)", "secret"),
+              ("seller_id", "Händler-ID (Merchant Token)", "text")]
+    help = ("Seller Central → Apps und Services → <b>Apps entwickeln</b> → Entwicklerprofil (private Entwicklung) → "
+            "Rollen anfordern: Bestellungen, Direkt-an-Verbraucher-Versand, Produktauflistung, Steuerrechnungen → App anlegen → "
+            "„LWA-Anmeldedaten anzeigen“ (Client-ID/Secret) → „Autorisieren“ (Refresh-Token). "
+            "Händler-ID: Einstellungen → Kontoinformationen → Ihre Händler-Token.")
 
     def __init__(self, credentials):
         super().__init__(credentials)

@@ -60,7 +60,17 @@ systemctl reload caddy
 Caddy holt das HTTPS-Zertifikat automatisch. Anmeldung mit Benutzer und
 Passwort aus `config.yaml`.
 
-## 4. Konten eintragen
+## 4. Konten eintragen – am einfachsten in der Oberfläche
+
+Unter **Einstellungen** richten Sie alles per Formular ein:
+- **Verkaufskanäle:** „Neuen Kanal verbinden“ → Amazon, eBay, OTTO oder Shopify und Firma wählen. Zu jedem Kanal steht dabei, wo es die Zugangsdaten gibt. „Speichern und Verbindung testen“ prüft den Zugang sofort.
+- **DHL:** Konten je Firma mit API-Key, Systembenutzer, Abrechnungsnummern und Absender.
+- **Firmendaten:** Adresse, USt-IdNr., Steuernummer, Rechnungs-Fußzeile, Mailserver (mit Testmail) und DATEV.
+- **Zahlungsarten im Shop:** Vorkasse mit Bankdaten, PayPal und Stripe zum Anhaken.
+
+Zugangsdaten werden verschlüsselt in der Datenbank gespeichert. Der Schlüssel dafür ist `secret` in config.yaml, deshalb **diesen Wert nie ändern**. Gespeicherte Passwörter werden nicht wieder angezeigt. Bleibt ein Passwortfeld leer, bleibt der bisherige Wert erhalten.
+
+Alternativ (für Fortgeschrittene) lassen sich Konten auch direkt in `config.yaml` eintragen:
 
 In `config.yaml` gibt es pro Firma eine Liste `accounts`. Jedes Konto bekommt
 einen eindeutigen Kurznamen (`key`). Neue Konten zuerst mit `active: false`

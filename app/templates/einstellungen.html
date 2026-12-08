@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen{% endblock %}
+{% block content %}
+<h1>Einstellungen</h1>
+{% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') else 'ok' }}">{{ msg }}</div>{% endif %}
+<div class="pills">
+  {% for k, t in [("kanaele","Verkaufskanäle"),("dhl","DHL"),("firma","Firmendaten"),("zahlung","Zahlungsarten im Shop")] %}
+  <a href="?tab={{ k }}" class="{{ 'on' if tab == k }}">{{ t }}</a>{% endfor %}
+</div>
+
+{% if tab == "kanaele" %}
+<div class="card">
+  <h3>Neuen Kanal verbinden</h3>
+  <form method="get" action="/einstellungen/konto" class="filters" style="margin:0">
+    <select name="channel">{% for k, c in channels.items() %}<option value="{{ k }}">{{ c.title or k }}</option>{% endfor %}</select>
+    <select name="company">{% for c in companies %}<option value="{{ c.key }}">{{ c.name }}</option>{% endfor %}</select>
+    <button>Weiter</button>
+  </form>
+</div>
+<div class="table-wrap"><table>
+  <tr><th>Kanal</th><th>Firma</th><th>Status</th><th>Letzter Abruf</th><th></th></tr>
+  {% for a in accounts %}{% set st = states.get(a.key) %}
+  <tr><td><strong>{{ a.name }}</strong><br><span class="muted">{{ channels[a.channel].title }}</span></td>
+      <td>{{ (firma.get(a.company).name) if firma.get(a.company) else a.company }}</td>
+      <td>{% if not a.active %}<span class="badge">aus</span>{% elif st and st.last_error %}<span class="badge b-storniert">Fehler</span>{% else %}<span class="badge b-versendet">aktiv</span>{% endif %}</td>
+      <td class="muted">{{ st.last_sync|lokal if st and st.last_sync else '–' }}{% if st and st.last_error %}<br><span class="err">{{ st.last_error[:90] }}</span>{% endif %}</td>
+      <td><a class="btn btn-light" href="/einstellungen/konto?key={{ a.key }}">Bearbeiten</a></td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Noch kein Kanal verbunden.</td></tr>{% endfor %}
+</table></div>
+
+{% elif tab == "dhl" %}
+<div class="card">
+  <h3>DHL-Konto hinzufügen</h3>
+  <form method="get" action="/einstellungen/dhl" class="filters" style="margin:0">
+    <select name="company">{% for c in companies %}<option value="{{ c.key }}">{{ c.name }}</option>{% endfor %}</select>
+    <button>Weiter</button>
+  </form>
+</div>
+<div class="table-wrap"><table>
+  <tr><th>DHL-Konto</th><th>Firma</th><th>Modus</th><th></th></tr>
+  {% for d in dhl %}
+  <tr><td><strong>{{ d.name }}</strong></td><td>{{ firma[d.company].name if d.company in firma else d.company }}</td>
+      <td>{% if d.api_key == 'DEMO' %}<span class="badge">Muster-Labels</span>{% elif d.sandbox %}<span class="badge b-neu">Testsystem</span>{% else %}<span class="badge b-versendet">echt</span>{% endif %}</td>
+      <td><a class="btn btn-light" href="/einstellungen/dhl?key={{ d.key }}">Bearbeiten</a></td></tr>
+  {% else %}<tr><td colspan="4" class="muted">Noch kein DHL-Konto.</td></tr>{% endfor %}
+</table></div>
+
+{% elif tab == "firma" %}
+{% for c in companies %}{% set inv = c.invoice or {} %}{% set sm = c.smtp or {} %}{% set dv = c.datev or {} %}
+<details class="card" id="{{ c.key }}" {{ 'open' if loop.first }}>
+  <summary><strong>{{ c.name }}</strong>
+    {% if clean(inv.get('vat_id')) and clean(sm.get('host')) %}<span class="badge b-versendet">vollständig</span>{% else %}<span class="badge b-neu">unvollständig</span>{% endif %}</summary>
+  <form method="post" action="/einstellungen/firma" class="form-grid" style="margin-top:12px">
+    <input type="hidden" name="company" value="{{ c.key }}">
+    <label>Straße und Hausnummer<input name="street" value="{{ clean(inv.get('street','')) }}"></label>
+    <label>PLZ<input name="zip" value="{{ clean(inv.get('zip','')) }}"></label>
+    <label>Ort<input name="city" value="{{ clean(inv.get('city','')) }}"></label>
+    <label>E-Mail (Antwortadresse, Kopien)<input name="email" type="email" value="{{ clean(c.email) }}"></label>
+    <label>USt-IdNr.<input name="vat_id" value="{{ clean(inv.get('vat_id','')) }}" placeholder="DE123456789"></label>
+    <label>Steuernummer<input name="tax_number" value="{{ clean(inv.get('tax_number','')) }}"></label>
+    <label>Rechnungsnummer beginnt mit<input name="prefix" value="{{ inv.get('prefix','RE-') }}"></label>
+    <label class="check" style="flex-direction:row;align-self:end"><input type="checkbox" name="oss" value="ja" {{ 'checked' if inv.get('oss', True) }}> EU-Kunden: Steuersatz des Lieferlandes (OSS)</label>
+    <label class="wide">Briefkopf für Bestellungen an Lieferanten (je Zeile)<textarea name="address" rows="2">{{ clean_lines(c.address) }}</textarea></label>
+    <label class="wide">Fußzeile der Rechnung (je Zeile, z. B. Geschäftsführer · Amtsgericht HRB · Bank IBAN)<textarea name="footer" rows="3">{{ clean_lines(inv.get('footer')) }}</textarea></label>
+    <div class="wide"><h3 style="margin:8px 0 0">E-Mail-Versand (Kundenmails, Rechnungen, Lieferanten)</h3>
+      <p class="muted" style="margin:2px 0">Die Daten Ihres Postausgangsservers – z. B. aus Plesk (Mail-Einstellungen der Domain): Server meist mail.ihre-domain.de, Port 587.</p></div>
+    <label>SMTP-Server<input name="smtp_host" value="{{ clean(sm.get('host','')) }}" placeholder="mail.sockstock.net"></label>
+    <label>Port<input name="smtp_port" value="{{ sm.get('port', 587) }}"></label>
+    <label>Benutzer<input name="smtp_user" value="{{ clean(sm.get('user','')) }}"></label>
+    <label>Passwort<input name="smtp_password" type="password" placeholder="{{ '•••••• gespeichert – leer lassen zum Behalten' if clean(sm.get('password')) else '' }}"></label>
+    <label>Absender<input name="smtp_from" value="{{ clean(sm.get('from','')) }}"></label>
+    <div class="wide"><h3 style="margin:8px 0 0">DATEV</h3></div>
+    <label>Beraternummer<input name="berater" value="{{ clean(dv.get('berater','')) }}"></label>
+    <label>Mandantennummer<input name="mandant" value="{{ clean(dv.get('mandant','')) }}"></label>
+    <label>Kontenrahmen<select name="skr"><option value="03" {{ 'selected' if dv.get('skr','03')|string == '03' }}>SKR03</option><option value="04" {{ 'selected' if dv.get('skr')|string == '04' }}>SKR04</option></select></label>
+    <label>Wirtschaftsjahr beginnt (TTMM)<input name="wj_beginn" value="{{ dv.get('wj_beginn','0101') }}"></label>
+    <div class="wide actions"><button>Speichern</button><button name="testmail" value="1" class="btn-light">Speichern und Testmail senden</button></div>
+  </form>
+</details>
+{% endfor %}
+
+{% elif tab == "zahlung" %}
+{% for sh in shops %}{% set p = sh.payments or {} %}{% set vk = p.get('vorkasse') or {} %}{% set pp = p.get('paypal') or {} %}{% set st = p.get('stripe') or {} %}
+<div class="card">
+  <h3>{{ sh.name }}</h3>
+  <form method="post" action="/einstellungen/zahlung" style="display:grid;gap:14px">
+    <input type="hidden" name="shop" value="{{ sh.key }}">
+    <div class="card" style="margin:0">
+      <label class="check"><input type="checkbox" name="vorkasse" value="ja" {{ 'checked' if 'vorkasse' in p }}> <strong>Vorkasse (Überweisung)</strong></label>
+      <div class="form-grid" style="margin-top:8px">
+        <label>Kontoinhaber<input name="vk_holder" value="{{ clean(vk.get('holder','')) }}"></label>
+        <label>IBAN<input name="vk_iban" value="{{ clean(vk.get('iban','')) }}"></label>
+        <label>BIC<input name="vk_bic" value="{{ clean(vk.get('bic','')) }}"></label>
+        <label>Bank<input name="vk_bank" value="{{ clean(vk.get('bank','')) }}"></label>
+      </div>
+      <p class="muted">Geht ein Betrag ein, klicken Sie in der Bestellung auf „Zahlung eingegangen“.</p>
+    </div>
+    <div class="card" style="margin:0">
+      <label class="check"><input type="checkbox" name="paypal" value="ja" {{ 'checked' if 'paypal' in p }}> <strong>PayPal</strong></label>
+      <p class="muted">developer.paypal.com → mit Ihrem PayPal-Geschäftskonto anmelden → „Apps &amp; Credentials“ → oben <b>Live</b> (oder Sandbox zum Testen) → „Create App“ → Client-ID und Secret kopieren.</p>
+      <div class="form-grid">
+        <label>Client-ID<input name="pp_client_id" value="{{ clean(pp.get('client_id','')) }}"></label>
+        <label>Secret<input name="pp_secret" type="password" placeholder="{{ '•••••• gespeichert' if clean(pp.get('secret')) else '' }}"></label>
+        <label class="check" style="flex-direction:row;align-self:end"><input type="checkbox" name="pp_sandbox" value="ja" {{ 'checked' if pp.get('sandbox', True) }}> Testmodus (Sandbox)</label>
+      </div>
+    </div>
+    <div class="card" style="margin:0">
+      <label class="check"><input type="checkbox" name="stripe" value="ja" {{ 'checked' if 'stripe' in p }}> <strong>Stripe – Kreditkarte, Apple Pay, Google Pay, Klarna, SEPA</strong></label>
+      <p class="muted">stripe.com → Konto anlegen und verifizieren → Entwickler → API-Schlüssel → <b>Geheimer Schlüssel</b> (sk_test_… zum Testen, sk_live_… echt). Welche Zahlungsarten erscheinen, schalten Sie im Stripe-Dashboard unter Einstellungen → Zahlungsmethoden frei.</p>
+      <div class="form-grid">
+        <label>Geheimer Schlüssel<input name="st_secret_key" type="password" placeholder="{{ '•••••• gespeichert' if clean(st.get('secret_key')) else 'sk_test_…' }}"></label>
+      </div>
+    </div>
+    <div><button>Speichern</button></div>
+  </form>
+</div>
+{% else %}<div class="card muted">Noch kein eigener Shop eingerichtet.</div>{% endfor %}
+{% endif %}
+{% endblock %}

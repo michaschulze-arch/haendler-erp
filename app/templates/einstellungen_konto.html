@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ cls.title }} verbinden{% endblock %}
+{% block content %}
+<p><a href="/einstellungen">« Einstellungen</a></p>
+{% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') else 'ok' }}">{{ msg }}</div>{% endif %}
+<h1>{{ cls.title }} {{ 'bearbeiten' if acc else 'verbinden' }}</h1>
+<div class="card"><strong>So bekommen Sie die Zugangsdaten</strong><p style="margin:6px 0 0">{{ cls.help|safe }}</p></div>
+{% if state and state.last_error %}<div class="msg err">Letzter Abruf fehlgeschlagen: {{ state.last_error[:300] }}</div>{% endif %}
+<form method="post" action="/einstellungen/konto" class="card form-grid">
+  <input type="hidden" name="channel" value="{{ channel }}"><input type="hidden" name="key" value="{{ acc.key if acc else '' }}">
+  <label>Name (frei wählbar)<input name="name" value="{{ acc.name if acc else cls.title }}"></label>
+  <label>Firma<select name="company">{% for c in companies %}<option value="{{ c.key }}" {{ 'selected' if c.key == company }}>{{ c.name }}</option>{% endfor %}</select></label>
+  <label class="check" style="flex-direction:row;align-self:end"><input type="checkbox" name="active" value="ja" {{ 'checked' if (acc.active if acc else True) }}> Aktiv (Bestellungen abrufen)</label>
+  {% for name, label, kind in cls.fields %}{% set val = clean((acc.credentials or {}).get(name, '')) if acc else '' %}
+  <label class="{{ 'wide' if kind == 'secret' and not val }}">{{ label }}
+    {% if kind == 'secret' %}<input name="cred_{{ name }}" type="password" autocomplete="off" placeholder="{{ '•••••• gespeichert – leer lassen zum Behalten' if val else '' }}">
+    {% else %}<input name="cred_{{ name }}" value="{{ val }}" autocomplete="off">{% endif %}</label>
+  {% endfor %}
+  <div class="wide"><h3 style="margin:8px 0 0">Optionen</h3></div>
+  <label>Rechnungen<select name="invoices"><option value="ja" {{ 'selected' if (acc.invoices if acc else channel != 'otto') }}>erstellen</option><option value="nein" {{ 'selected' if acc and not acc.invoices }}>nicht erstellen</option></select></label>
+  <label>Rechnung zustellen<select name="invoice_delivery">{% for k, t in [("keine","nicht automatisch"),("email","per E-Mail an Kunden"),("amazon_upload","zu Amazon hochladen")] %}
+    <option value="{{ k }}" {{ 'selected' if (acc.invoice_delivery if acc else ('amazon_upload' if channel == 'amazon' else 'email')) == k }}>{{ t }}</option>{% endfor %}</select></label>
+  <label>Bestand an diesen Kanal melden<select name="stock_sync">{% for k, t in [("aus","aus"),("vorschau","nur Vorschau"),("an","automatisch")] %}
+    <option value="{{ k }}" {{ 'selected' if (acc.stock_sync if acc else 'aus') == k }}>{{ t }}</option>{% endfor %}</select></label>
+  <label>Sicherheitspuffer (Stück)<input name="stock_buffer" type="number" value="{{ acc.stock_buffer if acc else 0 }}"></label>
+  <label>DHL-Konto für diesen Kanal<select name="dhl"><option value="">Standard der Firma</option>{% for d in dhl %}<option value="{{ d.key }}" {{ 'selected' if acc and acc.dhl == d.key }}>{{ d.name }}</option>{% endfor %}</select></label>
+  <div class="wide actions"><button>Speichern</button><button name="testen" value="1" class="btn-light">Speichern und Verbindung testen</button></div>
+</form>
+{% if acc %}<form method="post" action="/einstellungen/konto/loeschen" onsubmit="return confirm('Kanal entfernen? Bereits abgerufene Bestellungen bleiben erhalten.')">
+  <input type="hidden" name="key" value="{{ acc.key }}"><button class="btn-danger">Kanal entfernen</button></form>{% endif %}
+{% endblock %}

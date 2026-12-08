@@ -597,3 +597,30 @@ def seed_demo():
                     p.content = p.content or {"title": p.name, "bullets": ["Weiche Baumwolle", "Ohne Gummidruck"],
                                               "description": "<p>Demo-Artikel.</p>", "images": []}
         s.commit()
+
+
+def readiness(cfg: Config, s, sh: ShopConfig) -> list[tuple[bool, str, str]]:
+    """Checkliste für den Start: (ok, Text, Link zum Beheben)."""
+    import json as _json
+
+    def filled(v):
+        return bool(v) and "BITTE" not in str(v)
+    company = s.scalar(select(Company).where(Company.key == sh.company))
+    visible = s.scalar(select(func.count()).select_from(Product).where(
+        Product.company_id == company.id, Product.shop_visible.is_(True), Product.price > 0)) or 0
+    missing = missing_legal(s, sh)
+    cc = next(c for c in cfg.companies if c.key == sh.company)
+    pay = sh.payments or {}
+    pay_ok = bool(pay) and all(filled(v) for p in pay.values() for k, v in p.items() if k != "sandbox")
+    smtp_ok = filled(cc.smtp.get("host")) and filled(cc.smtp.get("password"))
+    inv_ok = filled(cc.invoice.get("vat_id")) and filled(cc.invoice.get("tax_number"))
+    return [
+        (visible > 0, f"Artikel im Shop: {visible}", f"/shops?shop={sh.key}"),
+        (not missing, "Rechtstexte vollständig" if not missing else f"Rechtstexte fehlen: {', '.join(missing)}", f"/shops?shop={sh.key}"),
+        (pay_ok, f"Zahlungsarten: {', '.join(pay) or 'keine'}" + ("" if pay_ok else " – Angaben unvollständig"), "/einstellungen?tab=zahlung"),
+        (smtp_ok, "E-Mail-Versand eingerichtet" if smtp_ok else "E-Mail-Versand fehlt – Kunden bekommen sonst keine Bestätigung", "/einstellungen?tab=firma"),
+        (inv_ok, "Rechnungsdaten (USt-IdNr., Steuernummer) eingetragen" if inv_ok else "Rechnungsdaten fehlen (USt-IdNr., Steuernummer)", "/einstellungen?tab=firma"),
+        (filled(cc.invoice.get("footer")), "Fußzeile der Rechnung ausgefüllt" if filled(cc.invoice.get("footer"))
+         else "Fußzeile der Rechnung fehlt (Geschäftsführer, HRB, Bank)", "/einstellungen?tab=firma"),
+        (bool(sh.domain), f"Domain: {sh.domain or 'keine (nur Vorschau)'}", ""),
+    ]

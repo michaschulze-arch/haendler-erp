@@ -13,3 +13,4 @@ reportlab==4.*
 itsdangerous==2.*
 drafthorse>=2025.1
 factur-x>=3.0
+cryptography>=42

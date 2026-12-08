@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}DHL-Konto{% endblock %}
+{% block content %}
+<p><a href="/einstellungen?tab=dhl">« Einstellungen</a></p>
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+<h1>DHL-Konto {{ 'bearbeiten' if d else 'hinzufügen' }}</h1>
+<div class="card"><strong>So bekommen Sie die Zugangsdaten</strong>
+<p style="margin:6px 0 0">1. <b>developer.dhl.com</b> → Konto → „Create App“ → API „Parcel DE Shipping (Post &amp; Parcel Germany)“ → <b>API-Key</b>.<br>
+2. <b>geschaeftskunden.dhl.de</b> → Benutzerverwaltung → <b>Systembenutzer</b> anlegen (Benutzername + Passwort).<br>
+3. Vertragsdaten → <b>Abrechnungsnummern</b> (14-stellig) je Produkt.<br>
+Zum Ausprobieren „Testsystem“ anhaken – mit den Testdaten von DHL kosten Labels nichts.</p></div>
+<form method="post" action="/einstellungen/dhl" class="card form-grid">
+  <input type="hidden" name="key" value="{{ d.key if d else '' }}">
+  <label>Name<input name="name" value="{{ d.name if d else 'DHL' }}"></label>
+  <label>Firma<select name="company">{% for c in companies %}<option value="{{ c.key }}" {{ 'selected' if c.key == company }}>{{ c.name }}</option>{% endfor %}</select></label>
+  <label class="check" style="flex-direction:row;align-self:end"><input type="checkbox" name="sandbox" value="ja" {{ 'checked' if (d.sandbox if d else True) }}> Testsystem (keine echten Labels)</label>
+  <label>API-Key<input name="api_key" type="password" placeholder="{{ '•••••• gespeichert' if d and d.api_key and d.api_key != 'DEMO' else ('DEMO = Muster-Labels' if d and d.api_key == 'DEMO' else '') }}"></label>
+  <label>Systembenutzer<input name="user" value="{{ clean(d.user) if d else '' }}"></label>
+  <label>Passwort<input name="password" type="password" placeholder="{{ '•••••• gespeichert' if d and clean(d.password) else '' }}"></label>
+  {% for p in product_keys %}<label>Abrechnungsnummer {{ products[p] }}<input name="bn_{{ p }}" value="{{ (d.billing_numbers or {}).get(p, '') if d else '' }}"></label>{% endfor %}
+  <label>Produkt Inland<select name="product_domestic">{% for p in product_keys %}<option value="{{ p }}" {{ 'selected' if (d.product_domestic if d else 'V01PAK') == p }}>{{ products[p] }}</option>{% endfor %}</select></label>
+  <label>Produkt Ausland<select name="product_international">{% for p in product_keys %}<option value="{{ p }}" {{ 'selected' if (d.product_international if d else 'V53WPAK') == p }}>{{ products[p] }}</option>{% endfor %}</select></label>
+  {% set sp = d.shipper if d else {} %}
+  <div class="wide"><h3 style="margin:8px 0 0">Absender auf dem Label</h3></div>
+  <label>Name<input name="s_name1" value="{{ sp.get('name1','') }}"></label>
+  <label>Straße<input name="s_street" value="{{ sp.get('addressStreet','') }}"></label>
+  <label>Hausnummer<input name="s_house" value="{{ sp.get('addressHouse','') }}"></label>
+  <label>PLZ<input name="s_zip" value="{{ sp.get('postalCode','') }}"></label>
+  <label>Ort<input name="s_city" value="{{ sp.get('city','') }}"></label>
+  <label>E-Mail<input name="s_email" value="{{ sp.get('email','') }}"></label>
+  <label>Standardgewicht (g)<input name="default_weight_g" type="number" value="{{ d.default_weight_g if d else 500 }}"></label>
+  <label>Verpackung (g)<input name="packaging_weight_g" type="number" value="{{ d.packaging_weight_g if d else 50 }}"></label>
+  <label>Druckformat (optional)<input name="print_format" value="{{ d.print_format or '' if d else '' }}" placeholder="z. B. 910-300-700"></label>
+  <div class="wide"><button>Speichern</button></div>
+</form>
+{% endblock %}

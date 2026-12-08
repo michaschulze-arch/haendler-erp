@@ -21,12 +21,13 @@ from sqlalchemy.orm import selectinload
 
 from .config import dhl_for_account, load_config
 from .db import SessionLocal, init_db
-from .connectors import CAPABILITY_LABELS, CONNECTORS
+from .connectors import CAPABILITY_LABELS, CONNECTORS, get_connector
 from .models import (Company, Invoice, Listing, Order, ShopPage, OrderItem, Product, PurchaseOrder, Supplier,
                      SyncState)
 from . import content as inhalte
 from . import accounting as buchhaltung
 from . import importer
+from . import settings as einst
 from . import tracking as sendung
 from . import stock_sync as bestand
 from . import invoicing as rechnung
@@ -79,6 +80,8 @@ def run_sync():
 async def lifespan(app):
     init_db()
     ensure_companies(cfg)
+    with SessionLocal() as s:
+        einst.apply(cfg, s)  # Einstellungen aus der Oberfläche
     scheduler.add_job(run_sync, "interval", minutes=cfg.sync_interval_minutes,
                       id="sync", max_instances=1, coalesce=True)
     scheduler.start()
@@ -930,6 +933,7 @@ def shops_admin(request: Request, shop: str = "", msg: str = ""):
             products = s.scalars(select(Product).where(Product.company_id == company.id)
                                  .order_by(Product.parent_sku, Product.sku)).all()
             info = {"pages": pg, "missing": laden.missing_legal(s, sh), "products": products,
+                    "checks": laden.readiness(cfg, s, sh),
                     "visible": sum(1 for p in products if p.shop_visible and float(p.price or 0) > 0),
                     "orders": s.scalar(select(func.count()).select_from(Order).where(Order.account_key == sh.key)) or 0}
     from .payments import PROVIDERS as pay
@@ -1019,3 +1023,178 @@ def package_apply(token: str, company_id: int = Form(...), bestand: str = Form("
     path.unlink()
     return _back("/lager/import?ok=" + quote(f"{res['created']} Artikel angelegt, {res['updated']} aktualisiert, "
                                              f"{res['images']} Bilder auf den Server geladen – jetzt unter „Eigener Shop“ prüfen"))
+
+
+# ---------------- Einstellungen (Kanäle, DHL, Firmendaten, Zahlungsarten) ----------------
+from dataclasses import asdict as _asdict  # noqa: E402
+
+PRODUCT_KEYS = ["V01PAK", "V62KP", "V53WPAK", "V66WPI"]
+
+
+def _sync_states():
+    with SessionLocal() as s:
+        return {st.account_key: st for st in s.scalars(select(SyncState)).all()}
+
+
+@app.get("/einstellungen", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def settings_page(request: Request, tab: str = "kanaele", msg: str = ""):
+    channels = {k: c for k, c in CONNECTORS.items() if c.fields}
+    accounts = [a for a in cfg.accounts if a.channel in channels]
+    firma = {c.key: c for c in cfg.companies}
+    return render(request, "einstellungen.html", tab=tab, msg=msg, channels=channels, accounts=accounts,
+                  states=_sync_states(), companies=cfg.companies, dhl=cfg.dhl_accounts, shops=cfg.shops,
+                  firma=firma, clean=einst.clean, products=PRODUCTS, product_keys=PRODUCT_KEYS,
+                  clean_lines=lambda lines: "\n".join(str(l) for l in (lines or []) if einst.clean(str(l))))
+
+
+@app.get("/einstellungen/konto", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def account_form(request: Request, key: str = "", channel: str = "", company: str = "", msg: str = ""):
+    acc = next((a for a in cfg.accounts if a.key == key), None)
+    if acc:
+        channel = acc.channel
+    if channel not in CONNECTORS or not CONNECTORS[channel].fields:
+        raise HTTPException(404)
+    return render(request, "einstellungen_konto.html", acc=acc, cls=CONNECTORS[channel], channel=channel,
+                  company=acc.company if acc else (company or cfg.companies[0].key), companies=cfg.companies,
+                  dhl=cfg.dhl_accounts, msg=msg, clean=einst.clean, state=_sync_states().get(key))
+
+
+@app.post("/einstellungen/konto", dependencies=[Depends(auth)])
+async def account_save(request: Request):
+    f = await request.form()
+    channel = f["channel"]
+    cls = CONNECTORS[channel]
+    key = f.get("key") or ""
+    old = next((a for a in cfg.accounts if a.key == key), None)
+    if not key:
+        n = 1
+        while any(a.key == f"{f['company']}-{channel}-{n}" for a in cfg.accounts):
+            n += 1
+        key = f"{f['company']}-{channel}-{n}"
+    creds = dict(old.credentials) if old else {}
+    for name, _label, kind in cls.fields:
+        val = (f.get(f"cred_{name}") or "").strip()
+        if val or kind != "secret":  # leeres Passwortfeld = bisherigen Wert behalten
+            creds[name] = val
+    data = {"key": key, "company": f["company"], "channel": channel, "name": (f.get("name") or "").strip() or f"{cls.title} {key}",
+            "active": f.get("active") == "ja", "credentials": creds, "dhl": f.get("dhl") or None,
+            "invoices": f.get("invoices") == "ja", "invoice_delivery": f.get("invoice_delivery", "keine"),
+            "stock_sync": f.get("stock_sync", "aus"), "stock_buffer": int(f.get("stock_buffer") or 0)}
+    with SessionLocal() as s:
+        einst.put(cfg, s, f"konto:{key}", data)
+        einst.apply(cfg, s)
+    msg = "Gespeichert"
+    if f.get("testen"):
+        msg = _test_account(key)
+    return RedirectResponse(f"/einstellungen/konto?key={quote(key)}&msg=" + quote(msg), 303)
+
+
+def _test_account(key: str) -> str:
+    from datetime import timedelta
+    acc = next(a for a in cfg.accounts if a.key == key)
+    try:
+        orders = get_connector(acc.channel, acc.credentials).fetch_orders(datetime.utcnow() - timedelta(days=2))
+        return f"Verbindung OK – {len(orders)} Bestellungen der letzten 2 Tage gefunden"
+    except Exception as e:
+        return f"Fehler: Verbindung fehlgeschlagen – {type(e).__name__}: {str(e)[:300]}"
+
+
+@app.post("/einstellungen/konto/loeschen", dependencies=[Depends(auth)])
+def account_delete(key: str = Form(...)):
+    with SessionLocal() as s:
+        einst.delete(s, f"konto:{key}")
+    cfg.accounts[:] = [a for a in cfg.accounts if a.key != key]
+    return RedirectResponse("/einstellungen?msg=" + quote("Kanal entfernt (Bestellungen bleiben erhalten)"), 303)
+
+
+@app.get("/einstellungen/dhl", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def dhl_form(request: Request, key: str = "", company: str = "", msg: str = ""):
+    d = next((x for x in cfg.dhl_accounts if x.key == key), None)
+    return render(request, "einstellungen_dhl.html", d=d, company=d.company if d else (company or cfg.companies[0].key),
+                  companies=cfg.companies, msg=msg, clean=einst.clean, products=PRODUCTS, product_keys=PRODUCT_KEYS)
+
+
+@app.post("/einstellungen/dhl", dependencies=[Depends(auth)])
+async def dhl_save(request: Request):
+    f = await request.form()
+    key = f.get("key") or ""
+    old = next((x for x in cfg.dhl_accounts if x.key == key), None)
+    if not key:
+        n = 1
+        while any(x.key == f"{f['company']}-dhl-{n}" for x in cfg.dhl_accounts):
+            n += 1
+        key = f"{f['company']}-dhl-{n}"
+    base = _asdict(old) if old else {}
+    pw = (f.get("password") or "").strip() or base.get("password", "")
+    api = (f.get("api_key") or "").strip() or base.get("api_key", "")
+    data = {**base, "key": key, "company": f["company"], "name": f.get("name") or f"DHL {key}",
+            "api_key": api, "user": (f.get("user") or "").strip() or base.get("user", ""), "password": pw,
+            "sandbox": f.get("sandbox") == "ja",
+            "billing_numbers": {p: f.get(f"bn_{p}").strip() for p in PRODUCT_KEYS if (f.get(f"bn_{p}") or "").strip()},
+            "shipper": {"name1": f.get("s_name1", ""), "addressStreet": f.get("s_street", ""), "addressHouse": f.get("s_house", ""),
+                        "postalCode": f.get("s_zip", ""), "city": f.get("s_city", ""), "country": "DEU", "email": f.get("s_email", "")},
+            "product_domestic": f.get("product_domestic", "V01PAK"), "product_international": f.get("product_international", "V53WPAK"),
+            "default_weight_g": int(f.get("default_weight_g") or 500), "packaging_weight_g": int(f.get("packaging_weight_g") or 50),
+            "print_format": (f.get("print_format") or "").strip() or None, "send_email": f.get("send_email") == "ja"}
+    with SessionLocal() as s:
+        einst.put(cfg, s, f"dhl:{key}", data)
+        einst.apply(cfg, s)
+    return RedirectResponse(f"/einstellungen/dhl?key={quote(key)}&msg=" + quote("Gespeichert"), 303)
+
+
+@app.post("/einstellungen/firma", dependencies=[Depends(auth)])
+async def company_save(request: Request):
+    f = await request.form()
+    key = f["company"]
+    c = next(x for x in cfg.companies if x.key == key)
+    smtp_pw = (f.get("smtp_password") or "").strip() or einst.clean(c.smtp.get("password", ""))
+    data = {"address": [l.strip() for l in (f.get("address") or "").splitlines() if l.strip()],
+            "email": (f.get("email") or "").strip(),
+            "invoice": {"street": f.get("street", "").strip(), "zip": f.get("zip", "").strip(), "city": f.get("city", "").strip(),
+                        "vat_id": f.get("vat_id", "").strip(), "tax_number": f.get("tax_number", "").strip(),
+                        "prefix": f.get("prefix", "RE-").strip() or "RE-", "oss": f.get("oss") == "ja",
+                        "footer": [l.strip() for l in (f.get("footer") or "").splitlines() if l.strip()]},
+            "smtp": {"host": f.get("smtp_host", "").strip(), "port": int(f.get("smtp_port") or 587),
+                     "user": f.get("smtp_user", "").strip(), "password": smtp_pw, "from": f.get("smtp_from", "").strip()},
+            "datev": {"berater": f.get("berater", "").strip(), "mandant": f.get("mandant", "").strip(),
+                      "skr": f.get("skr", "03"), "wj_beginn": f.get("wj_beginn", "0101").strip() or "0101"}}
+    with SessionLocal() as s:
+        einst.put(cfg, s, f"firma:{key}", data)
+        einst.apply(cfg, s)
+    msg = "Firmendaten gespeichert"
+    if f.get("testmail"):
+        try:
+            from . import mailer
+            mailer.send(cfg, key, c.email or data["smtp"]["from"], "Testmail Händler-ERP",
+                        "Der Mailversand funktioniert.")
+            msg += f" – Testmail an {c.email or data['smtp']['from']} gesendet"
+        except Exception as e:
+            msg = f"Fehler: Gespeichert, aber Testmail fehlgeschlagen – {e}"
+    return RedirectResponse(f"/einstellungen?tab=firma&msg=" + quote(msg) + f"#{key}", 303)
+
+
+@app.post("/einstellungen/zahlung", dependencies=[Depends(auth)])
+async def payment_save(request: Request):
+    f = await request.form()
+    key = f["shop"]
+    sh = next(x for x in cfg.shops if x.key == key)
+    old = sh.payments or {}
+    pay = {}
+    if f.get("vorkasse") == "ja":
+        pay["vorkasse"] = {k: f.get(f"vk_{k}", "").strip() for k in ("holder", "iban", "bic", "bank")}
+    if f.get("paypal") == "ja":
+        pay["paypal"] = {"client_id": f.get("pp_client_id", "").strip(),
+                         "secret": (f.get("pp_secret") or "").strip() or einst.clean((old.get("paypal") or {}).get("secret", "")),
+                         "sandbox": f.get("pp_sandbox") == "ja"}
+    if f.get("stripe") == "ja":
+        pay["stripe"] = {"secret_key": (f.get("st_secret_key") or "").strip()
+                         or einst.clean((old.get("stripe") or {}).get("secret_key", ""))}
+    if not pay:
+        return RedirectResponse("/einstellungen?tab=zahlung&msg=" + quote("Fehler: Mindestens eine Zahlungsart einschalten"), 303)
+    missing = [n for n, v in [("IBAN", pay.get("vorkasse", {}).get("iban", "x")), ("PayPal Secret", pay.get("paypal", {}).get("secret", "x")),
+                              ("Stripe Key", pay.get("stripe", {}).get("secret_key", "x"))] if not v]
+    with SessionLocal() as s:
+        einst.put(cfg, s, f"zahlung:{key}", pay)
+        einst.apply(cfg, s)
+    msg = "Zahlungsarten gespeichert" + (f" – es fehlt noch: {', '.join(missing)}" if missing else "")
+    return RedirectResponse("/einstellungen?tab=zahlung&msg=" + quote(msg), 303)

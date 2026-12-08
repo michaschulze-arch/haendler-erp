@@ -17,6 +17,11 @@ SCOPE = "https://api.ebay.com/oauth/api_scope/sell.fulfillment"
 
 class EbayConnector(Connector):
     channel = "ebay"
+    title = "eBay"
+    fields = [("client_id", "App-ID (Client-ID)", "text"), ("client_secret", "Cert-ID (Client-Secret)", "secret"),
+              ("refresh_token", "User-Refresh-Token (v^1.1#…)", "secret")]
+    help = ("developer.ebay.com → Konto anlegen → Application Keys → <b>Production</b>-Keyset (App-ID, Cert-ID) → "
+            "„User Tokens“ → „Sign in to Production“ mit Ihrem Verkäuferkonto → OAuth Refresh-Token kopieren (18 Monate gültig).")
 
     def _token(self, client, scope: str = SCOPE) -> str:
         basic = base64.b64encode(f"{self.cred['client_id']}:{self.cred['client_secret']}".encode()).decode()

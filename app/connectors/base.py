@@ -71,6 +71,9 @@ class Connector:
     content_fields: set[str] = set()  # welche Inhaltsfelder geändert werden können
     image_alt: bool = False         # unterstützt Bildbeschreibungen (Alt-Texte)
     limits: dict = {}               # Zeichengrenzen, z. B. {"title": 200}
+    # Eingabefelder für die Einstellungen-Seite: (Name, Beschriftung, Art text|secret)
+    fields: list = []
+    help: str = ""                  # Kurzanleitung, wo es die Zugangsdaten gibt (HTML erlaubt)
 
     def __init__(self, credentials: dict):
         self.cred = credentials

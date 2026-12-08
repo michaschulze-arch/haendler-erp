@@ -37,7 +37,10 @@ def main(argv=None):
     cfg = load_config()
     init_db()
     from .sync import ensure_companies
+    from . import settings as einst
     ensure_companies(cfg)
+    with SessionLocal() as s:
+        einst.apply(cfg, s)  # Einstellungen aus der Oberfläche
     media = Path(__import__("os").environ.get("DATA_DIR", "./data")) / "media"
     laden.setup(cfg, None, media, ("", ""))
 
@@ -68,31 +71,10 @@ def main(argv=None):
     elif a.cmd == "pruefen":
         sh = laden.shop_by_key(a.shop)
         with SessionLocal() as s:
-            company = s.scalar(select(Company).where(Company.key == sh.company))
-            visible = s.scalar(select(func.count()).select_from(Product).where(
-                Product.company_id == company.id, Product.shop_visible.is_(True), Product.price > 0)) or 0
-            missing = laden.missing_legal(s, sh)
-        cc = next(c for c in cfg.companies if c.key == sh.company)
-
-        def filled(v):
-            return bool(v) and "BITTE" not in str(v)
-        checks = [
-            (visible > 0, f"Artikel im Shop: {visible}"),
-            (not missing, "Rechtstexte vollständig" if not missing else f"Rechtstexte fehlen: {', '.join(missing)}"),
-            (bool(sh.payments), f"Zahlungsarten: {', '.join(sh.payments) or 'keine'}"),
-            ("BITTE" not in json.dumps(sh.payments), "Bankdaten für Vorkasse eingetragen" if "BITTE" not in json.dumps(sh.payments) else "Bankdaten für Vorkasse fehlen noch"),
-            (filled(cc.smtp.get("host")) and filled(cc.smtp.get("password")),
-             "E-Mail-Versand (smtp) eingerichtet" if filled(cc.smtp.get("host")) and filled(cc.smtp.get("password")) else "E-Mail-Versand (smtp) fehlt – ohne ihn bekommen Kunden keine Bestätigung"),
-            (filled(cc.invoice.get("vat_id")) and filled(cc.invoice.get("tax_number")),
-             "Rechnungsdaten (USt-IdNr., Steuernummer) eingetragen" if filled(cc.invoice.get("vat_id")) and filled(cc.invoice.get("tax_number"))
-             else "Rechnungsdaten fehlen (invoice: USt-IdNr., Steuernummer)"),
-            (filled(cc.invoice.get("footer")), "Fußzeile (Geschäftsführer, HRB, Bank) ausgefüllt" if filled(cc.invoice.get("footer"))
-             else "Fußzeile der Rechnung (Geschäftsführer, HRB, Bank) fehlt"),
-            (bool(sh.domain), f"Domain: {sh.domain or 'keine (nur Vorschau)'}"),
-        ]
-        for ok, text in checks:
+            checks = laden.readiness(cfg, s, sh)
+        for ok, text, _link in checks:
             print(("  OK   " if ok else "  FEHLT ") + text)
-        print("\nBereit für den Start." if all(ok for ok, _ in checks) else "\nNoch nicht bereit – siehe FEHLT.")
+        print("\nBereit für den Start." if all(ok for ok, _, _ in checks) else "\nNoch nicht bereit – siehe FEHLT.")
 
 
 if __name__ == "__main__":

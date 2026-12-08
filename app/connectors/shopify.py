@@ -69,6 +69,11 @@ class ShopifyConnector(Connector):
     content_fields = {"title", "description", "seo_title", "seo_description", "images"}
     image_alt = True
     limits = {"title": 255, "seo_title": 70, "seo_description": 320}
+    fields = [("shop", "Shop-Name (aus mein-shop.myshopify.com nur „mein-shop“)", "text"),
+              ("access_token", "Admin-API-Zugriffstoken (shpat_…)", "secret")]
+    help = ("Shopify-Admin → Einstellungen → Apps → <b>Apps entwickeln</b> → App erstellen → Admin-API-Rechte: read_orders, write_orders, "
+            "read_products, write_products, read_inventory, write_inventory, read_merchant_managed_fulfillment_orders, "
+            "write_merchant_managed_fulfillment_orders, read_locations → installieren → Token kopieren (wird nur einmal angezeigt).")
 
     def fetch_listings(self, known_skus):
         out, cursor = [], None
