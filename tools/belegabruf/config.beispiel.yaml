@@ -1,0 +1,106 @@
+# Belegabruf – Beispielkonfiguration
+# Kopieren nach config.yaml und ausfüllen. config.yaml enthält Zugangsschlüssel:
+# nur lokal speichern – nicht in einen Cloud-Ordner, nicht ins Git (steht in .gitignore).
+#
+# Aufbau:  firmen → je Firma beliebig viele Konten pro Kanal
+# Ablage:  <ausgabe_ordner>/<Firma>/<JJJJ-MM>/<Kanal_Kontoname>/
+# Regeln:  "aktiv: false" überspringt ein Konto oder eine Firma.
+#          Kontonamen müssen je Firma und Kanal eindeutig sein.
+#          Nur Kanäle eintragen, die man nutzt – alles andere einfach weglassen.
+
+ausgabe_ordner: "~/Belegabruf/Ablage"      # z. B. der synchronisierte Google-Drive-Ordner
+zeitzone: Europe/Berlin
+
+firmen:
+  - name: Muster GmbH
+
+    amazon:                         # Seller Central über die SP-API (Abrechnung V2 + AVTR)
+      - name: Konto-A
+        aktiv: false
+        region: eu
+        client_id: "amzn1.application-oa2-client.xxx"
+        client_secret: "amzn1.oa2-cs.v1.xxx"
+        refresh_token: "Atzr|xxx"
+        avtr: false                 # true, sobald die Rolle „Steuerabführung“ freigegeben ist
+
+    paypal:                         # Transaction Search muss in der Live-App aktiviert sein
+      - name: Konto-1
+        aktiv: false
+        client_id: "xxx"
+        client_secret: "xxx"
+
+    stripe:
+      - name: Hauptkonto
+        aktiv: false
+        api_key: "rk_live_xxx"      # eingeschränkter Schlüssel: Report Runs + Files lesen
+
+    shopify:                        # App aus dem Dev Dashboard (Client-Credentials)
+      - name: Shop-1
+        aktiv: false
+        shop: "dein-shop.myshopify.com"
+        client_id: "xxx"
+        client_secret: "shpss_xxx"  # Scopes: read_orders, read_all_orders, read_shopify_payments_payouts
+        shopify_payments: true
+
+    shopware5:                      # Shopware 5: Benutzer mit aktiviertem API-Zugang
+      - name: Shop-2
+        aktiv: false
+        url: "https://www.dein-shop.de"
+        benutzer: "api-benutzer"
+        api_schluessel: "xxx"
+
+    shopware:                       # Shopware 6: Integration (Zugangs-ID + Sicherheitsschlüssel)
+      - name: Shop-3
+        aktiv: false
+        url: "https://www.dein-shop6.de"
+        client_id: "SWIAxxx"
+        client_secret: "xxx"
+
+    ebay:
+      - name: Hauptkonto
+        aktiv: false
+        client_id: "xxx-PRD-xxx"    # Production App ID
+        client_secret: "PRD-xxx"    # Production Cert ID
+        refresh_token: "v^1.1#xxx"  # User Token (OAuth), gilt 18 Monate
+        marktplatz: EBAY_DE
+
+    otto:                           # OTTO Partner Connect → API-Zugriff → App mit Scope „receipts“
+      - name: Hauptkonto
+        aktiv: false
+        client_id: "xxx"
+        client_secret: "xxx"
+        pdf: true
+
+    billbee:                        # API-Schlüssel beim Billbee-Support anfragen
+      - name: Hauptkonto
+        aktiv: false
+        api_key: "xxx"
+        benutzer: "login@example.com"
+        api_passwort: "xxx"         # Billbee → Einstellungen → API (nicht das Login-Passwort)
+        bestellungen: true
+        positionen: false
+
+    tricoma:                        # Import/Export → Exportvorlage → Externer Zugriff „API Zugriff“
+      - name: Hauptinstanz
+        aktiv: false
+        domain: "deine-tricoma-domain.de"
+        zugangs_id: 1
+        token: "xxx"
+
+    bank:                           # FinTS/HBCI, nur lesend; PIN im macOS-Schlüsselbund (bank-einrichten.command)
+      - name: Hausbank
+        aktiv: false
+        blz: "12345678"
+        server: "https://fints1.atruvia.de/cgi-bin/hbciservlet"   # Volks- und Raiffeisenbanken
+        benutzer: "VR-NetKey oder Alias"
+        produkt_id: "xxx"           # FinTS-Produktregistrierung (Deutsche Kreditwirtschaft)
+        tan_verfahren: "SecureGo"
+        # konten: ["1234"]          # optional: nur diese Konten (letzte 4 Stellen der IBAN)
+
+    # Eigene Checkliste für Dinge, die noch von Hand in den Monatsordner gehören (optional):
+    # manuell:
+    #   - "Bank: Kontoauszüge"
+    #   - "Belege: Eingangsrechnungen"
+
+  # - name: Zweite Firma GmbH       # weitere Firmen: ganzen Block kopieren
+  #   paypal: [...]

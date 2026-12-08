@@ -1,0 +1,14 @@
+# Zugangsdaten und lokale Daten – nie ins Repository
+config.yaml
+config.yaml.*
+.venv/
+Ablage/
+_test/
+.bank_*.zustand
+*.log
+letzter-abruf.txt
+nachholen.txt
+test-ergebnis.txt
+shopify-berechtigungen.txt
+launchd.log
+__pycache__/
