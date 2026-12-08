@@ -1,0 +1,5 @@
+requests>=2.31
+pyyaml>=6.0
+tzdata; sys_platform == "win32"
+passlib>=1.7.4
+fints>=5.0

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Belege{% endblock %}
+{% block content %}
+<h1>Belege</h1>
+<p class="muted">Abrechnungen, Belege und Umsätze der Marktplätze, Shops, Zahlungsanbieter und Banken – je Firma und Monat für das Steuerbüro. Nur lesender Zugriff.{% if tag %} Automatisch am {{ tag }}. jedes Monats für den Vormonat.{% endif %}</p>
+{% if laeuft %}<meta http-equiv="refresh" content="10">{% endif %}
+{% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') else 'ok' }}">{{ msg }}</div>{% endif %}
+<form class="filters" method="get">
+  <select name="company" onchange="this.form.submit()">
+    {% for c in companies %}<option value="{{ c.key }}" {{ 'selected' if cc and c.key == cc.key }}>{{ c.name }}</option>{% endfor %}
+  </select>
+  <input type="month" name="monat" value="{{ monat }}" onchange="this.form.submit()">
+</form>
+
+{% if cc and not cc.belegabruf %}
+<div class="card">
+  <h3>Noch nicht eingerichtet</h3>
+  <p>Für {{ cc.name }} sind noch keine Konten für den Belegabruf eingetragen. In <code>config.yaml</code> bei der Firma einen Abschnitt <code>belegabruf:</code> anlegen (Beispiel in <code>config.example.yaml</code>, Zugangsdaten je Kanal in <code>tools/belegabruf/LIESMICH.md</code>).</p>
+</div>
+{% elif cc %}
+<div class="tiles">
+  <div class="tile"><div class="n">{{ konten|selectattr('aktiv')|list|length }}</div><div class="l">aktive Konten</div></div>
+  <div class="tile"><div class="n">{{ status.konten|selectattr('art', 'equalto', 'OK')|list|length }}</div><div class="l">erfolgreich abgerufen</div></div>
+  <div class="tile"><div class="n">{{ status.konten|rejectattr('art', 'equalto', 'OK')|list|length }}</div><div class="l">mit Fehler / teilweise</div></div>
+  <div class="tile"><div class="n">{{ dateien|length }}</div><div class="l">Dateien</div></div>
+</div>
+
+<div class="card">
+  {% if laeuft %}
+    <p><strong>{{ laeuft }} läuft …</strong> Je nach Anzahl der Konten dauert das einige Minuten. Die Seite aktualisiert sich alle 10 Sekunden.</p>
+  {% else %}
+  <form method="post" action="/belege/abrufen" style="display:inline">
+    <input type="hidden" name="company" value="{{ cc.key }}"><input type="hidden" name="monat" value="{{ monat }}">
+    <button class="btn">Belege für {{ monat }} abrufen</button>
+  </form>
+  <form method="post" action="/belege/abrufen" style="display:inline">
+    <input type="hidden" name="company" value="{{ cc.key }}"><input type="hidden" name="monat" value="{{ monat }}">
+    <input type="hidden" name="test" value="1">
+    <button class="btn btn-light">Verbindung testen</button>
+  </form>
+  {% if dateien %}<a class="btn btn-light" href="/belege/paket?company={{ cc.key }}&monat={{ monat }}">Alles als ZIP</a>{% endif %}
+  {% endif %}
+  {% if meldung %}<pre class="{{ 'err' if meldung.startswith('Fehler') }}" style="white-space:pre-wrap;margin-top:1em">{{ meldung }}</pre>{% endif %}
+</div>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Konto</th><th>Status {% if status.zeit %}<span class="muted">({{ status.zeit }})</span>{% endif %}</th><th></th></tr>
+  {% set st = {} %}{% for k in status.konten %}{% set _ = st.update({k.name: k}) %}{% endfor %}
+  {% for k in konten %}
+  {% set e = st.get(k.ordner) %}
+  <tr>
+    <td>{{ k.ordner.replace('_', ' ', 1) }}{% if not k.aktiv %} <span class="muted">(inaktiv)</span>{% endif %}</td>
+    <td>{% if e %}<span class="{{ 'ok' if e.art == 'OK' else 'err' }}">{{ e.art }}</span> {{ e.text }}{% elif k.aktiv %}<span class="muted">noch nicht abgerufen</span>{% endif %}</td>
+    <td>{% if k.aktiv and not laeuft %}
+      <form method="post" action="/belege/abrufen" style="display:inline">
+        <input type="hidden" name="company" value="{{ cc.key }}"><input type="hidden" name="monat" value="{{ monat }}">
+        <input type="hidden" name="konto" value="{{ k.ordner }}">
+        <button class="btn btn-light" style="padding:4px 10px;font-size:13px">nur dieses</button>
+      </form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+
+{% if status.manuell %}
+<div class="card">
+  <h3>Noch von Hand ablegen</h3>
+  <ul>{% for m in status.manuell %}<li>{{ m }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% if dateien %}
+<div class="table-wrap">
+<table>
+  <tr><th>Ordner</th><th>Datei</th><th class="num">Größe</th></tr>
+  {% for d in dateien %}
+  <tr><td>{{ d.ordner }}</td>
+      <td><a href="/belege/datei?company={{ cc.key }}&monat={{ monat }}&pfad={{ d.pfad|urlencode }}">{{ d.name }}</a></td>
+      <td class="num">{{ '%.0f'|format(d.groesse / 1024) }} KB</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% elif status.vorhanden %}
+<p class="muted">Für {{ monat }} gibt es noch keine Dateien.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

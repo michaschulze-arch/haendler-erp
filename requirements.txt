@@ -10,3 +10,7 @@ python-multipart==0.0.*
 pypdf==5.*
 tzdata
 reportlab==4.*
+# Belegabruf (tools/belegabruf)
+requests==2.*
+passlib==1.7.*
+fints==5.*

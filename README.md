@@ -23,6 +23,7 @@
 | **Lager & Einkauf** | Mindestbestände, Bestellvorschläge, Lieferantenbestellung als PDF per E-Mail – erst nach Bestätigung, Wareneingang |
 | **Rechnungen** | Fortlaufende Nummern je Firma, OSS, Ausfuhr, E-Rechnung ZUGFeRD/Factur-X (EN 16931), GoBD-Archiv, Rechnungskorrektur, Amazon-Upload |
 | **Buchhaltung** | Monatspaket: DATEV-Buchungsstapel, Rechnungsausgangsbuch, OSS-Übersicht, alle PDFs |
+| **Belegabruf** | Holt monatlich Abrechnungen, Belege und Umsätze von Amazon, PayPal, Stripe, Shopify, Shopware, eBay, OTTO, Billbee, tricoma und Banken (FinTS) – für beliebig viele Firmen und Konten, abgelegt pro Monat fürs Steuerbüro ([tools/belegabruf](tools/belegabruf/LIESMICH.md)) |
 | **Inhalte** | Titel, Bullet Points, Beschreibung, Keywords, Bilder und Bildbeschreibungen abrufen, bearbeiten, prüfen (Amazon-Vorabprüfung) und übertragen; Stamm-Inhalt für alle Kanäle |
 | **Import** | Artikel per CSV aus Billbee, JTL, Tricoma, Shopify oder Lieferantenlisten |
 | **Erweiterbar** | Neuer Marktplatz oder Kassensystem = eine Datei in `app/connectors/` ([Vorlage](app/connectors/_vorlage.py)) |
