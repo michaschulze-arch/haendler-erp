@@ -103,7 +103,9 @@ def pages(s, sh: ShopConfig) -> dict[str, ShopPage]:
 
 def missing_legal(s, sh: ShopConfig) -> list[str]:
     pg = pages(s, sh)
-    return [title for slug, title in LEGAL if slug in REQUIRED and not (pg.get(slug) and pg[slug].body.strip())]
+    def ok(p):
+        return p and p.body.strip() and "HIER DEN TEXT EINFÜGEN" not in p.body
+    return [title for slug, title in LEGAL if slug in REQUIRED and not ok(pg.get(slug))]
 
 
 def visible_products(s, sh: ShopConfig) -> list[Product]:

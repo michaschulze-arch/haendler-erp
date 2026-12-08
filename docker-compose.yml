@@ -18,7 +18,8 @@ services:
       DATA_DIR: /srv/data
     volumes:
       - ./${ERP_CONFIG:-config.yaml}:/srv/config.yaml:ro
-      - ./data:/srv/data               # Label-PDFs
+      - ./data:/srv/data               # Label-PDFs, Rechnungen, Bilder
+      - ./start:/srv/start:ro          # Startpaket (Produkte, Texte) für die Einrichtung
     ports:
       - "127.0.0.1:8000:8000"   # nur lokal; von außen über HTTPS-Proxy (siehe Anleitung)
 volumes:
