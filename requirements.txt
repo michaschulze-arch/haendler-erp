@@ -10,3 +10,6 @@ python-multipart==0.0.*
 pypdf==5.*
 tzdata
 reportlab==4.*
+itsdangerous==2.*
+drafthorse>=2025.1
+factur-x>=3.0
