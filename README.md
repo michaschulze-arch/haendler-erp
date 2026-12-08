@@ -41,7 +41,7 @@
 ## In 2 Minuten ausprobieren (Demo)
 
 ```bash
-git clone https://github.com/<konto>/haendler-erp.git && cd haendler-erp
+git clone https://github.com/michaschulze-arch/haendler-erp.git && cd haendler-erp
 echo "DB_PASSWORD=$(openssl rand -hex 16)" > .env
 ERP_CONFIG=config.demo.yaml docker compose up -d --build
 ```
