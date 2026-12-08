@@ -212,6 +212,43 @@ einmal mit dem Steuerbüro abstimmen.** Die Standardkonten sind ein Vorschlag:
 SKR03 8400 Inland, 8320 EU-OSS, 8120 Ausfuhr, Debitor 10000. Je EU-Land und je
 Verkaufskonto lassen sich eigene Konten festlegen.
 
+## 7b. Belege: Abrechnungen der Kanäle abholen
+
+Das Monatspaket aus 7a enthält Ihre **eigenen** Rechnungen. Das Steuerbüro braucht
+zusätzlich die Berichte der Marktplätze, Shops, Zahlungsanbieter und Banken. Die holt
+die Seite **Belege**:
+
+- **PayPal** (alle Transaktionen und Kontostände), **Stripe** (Saldenbericht,
+  Auszahlungsabgleich), **Amazon** (Abrechnung V2, USt-Transaktionsbericht),
+  **Shopify** (Bestellungen, Erstattungen, Auszahlungen), **Shopware 5/6**, **eBay**,
+  **OTTO** (alle Rechnungen und Erstattungen als PDF), **Billbee**, **tricoma** und
+  **Banken** per FinTS
+- je Firma beliebig viele Konten pro Kanal, zum Beispiel drei PayPal-Konten
+- alle Zugänge **nur lesend**
+
+So geht es:
+
+1. In `config.yaml` bei der Firma einen Abschnitt `belegabruf:` mit den Konten eintragen
+   (Beispiel in `config.example.yaml`, alle Kanäle in `tools/belegabruf/config.beispiel.yaml`,
+   wo es die Zugangsdaten gibt: `tools/belegabruf/LIESMICH.md`).
+2. Neu starten: `docker compose up -d --build`.
+3. **Belege** → Firma wählen → **Verbindung testen**. Jedes Konto sollte „Anmeldung ok“ melden.
+4. **Belege für … abrufen**. Danach liegen alle Dateien auf der Seite zum Herunterladen,
+   auch als ZIP. Mit **nur dieses** lässt sich ein einzelnes Konto nachholen.
+
+Automatisch: am 3. jedes Monats für den Vormonat (`belegabruf_tag` in `config.yaml`, 0 = aus).
+Die Dateien liegen auf dem Server unter `data/belege/<Firma>/<Monat>/`. Die Checkliste
+„Noch von Hand ablegen“ steht unten auf der Seite und ist je Firma unter `belegabruf → manuell`
+anpassbar.
+
+**Bank:** Das Bankabruf-Programm braucht eine kostenlose FinTS-Produkt-ID der
+Deutschen Kreditwirtschaft. Die PIN kommt nicht in `config.yaml`, sondern in die
+`.env` (`BELEGABRUF_PIN_<NAME>`). Freigaben (etwa alle 90 Tage) bestätigen Sie in der
+Banking-App.
+
+Der Belegabruf funktioniert auch ohne ERP, zum Beispiel auf einem Mac, siehe
+`tools/belegabruf/LIESMICH.md`.
+
 ## 8. Inhalte & Angebote (Titel, Bullet Points, Bilder, Bildbeschreibungen)
 
 1. **Inhalte & Angebote → Jetzt abrufen** liest alle Angebote eines Kontos. Bei

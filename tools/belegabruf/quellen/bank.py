@@ -1,12 +1,16 @@
 """Kontoumsätze per FinTS/HBCI (z. B. Volksbanken über Atruvia). Nur lesend – das Skript kann nichts überweisen.
 
 - PIN liegt im macOS-Schlüsselbund (Dienst "Buchhaltung-Abruf-Bank", Konto = Anmeldename), nie in config.yaml.
-  Einrichten mit bank-einrichten.command.
+  Einrichten mit bank-einrichten.command. Auf einem Server: Umgebungsvariable BELEGABRUF_PIN_<NAME>
+  (oder eigener Name per "pin_env"), z. B. über die .env von Docker.
 - Freigaben (SCA, etwa alle 90 Tage) über eine App mit „Decoupled“-Verfahren, z. B. SecureGo plus:
   das Skript zeigt eine Mitteilung und wartet bis zu 5 Minuten auf die Bestätigung in der App.
 - Braucht eine FinTS-Produkt-ID (kostenlose Registrierung bei der Deutschen Kreditwirtschaft).
 """
 import base64
+import os
+import re
+import shutil
 import subprocess
 import time
 from datetime import timedelta
@@ -16,7 +20,7 @@ from .common import Monat, log, schreibe_csv
 
 ATRUVIA = "https://fints1.atruvia.de/cgi-bin/hbciservlet"
 DIENST = "Buchhaltung-Abruf-Bank"
-ORDNER = Path(__file__).resolve().parent.parent
+ORDNER = Path(os.environ.get("BELEGABRUF_ZUSTAND_DIR") or Path(__file__).resolve().parent.parent)
 
 SPALTEN = [  # (Spaltenname, Schlüssel im FinTS-Datensatz)
     ("Buchungstag", "date"), ("Valuta", "entry_date"), ("Betrag", "amount"), ("Waehrung", "currency"),
@@ -28,12 +32,22 @@ SPALTEN = [  # (Spaltenname, Schlüssel im FinTS-Datensatz)
 ]
 
 
-def _pin(benutzer: str) -> str:
-    r = subprocess.run(["security", "find-generic-password", "-s", DIENST, "-a", benutzer, "-w"],
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError("Bank-PIN nicht im Schlüsselbund – bitte bank-einrichten.command ausführen")
-    return r.stdout.strip()
+def _pin_variable(konto: dict) -> str:
+    return konto.get("pin_env") or "BELEGABRUF_PIN_" + re.sub(r"[^A-Z0-9]", "_", str(konto["name"]).upper())
+
+
+def _pin(konto: dict) -> str:
+    """PIN aus dem macOS-Schlüsselbund, sonst (Server/Docker) aus einer Umgebungsvariablen."""
+    if shutil.which("security"):
+        r = subprocess.run(["security", "find-generic-password", "-s", DIENST, "-a", konto["benutzer"], "-w"],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            return r.stdout.strip()
+    pin = os.environ.get(_pin_variable(konto))
+    if pin:
+        return pin
+    raise RuntimeError(f"Bank-PIN fehlt – Mac: bank-einrichten.command ausführen; "
+                       f"Server: Umgebungsvariable {_pin_variable(konto)} setzen")
 
 
 def _mitteilung(text: str):
@@ -45,14 +59,15 @@ def _mitteilung(text: str):
 
 
 def _zustand_datei(konto: dict) -> Path:
-    return ORDNER / f".bank_{konto['name']}.zustand"
+    ORDNER.mkdir(parents=True, exist_ok=True)
+    return ORDNER / f".bank_{re.sub(r'[^A-Za-z0-9_-]', '_', str(konto['name']))}.zustand"
 
 
 def _client(konto: dict, interaktiv: bool = False):
     from fints.client import FinTS3PinTanClient
     datei = _zustand_datei(konto)
     daten = base64.b64decode(datei.read_bytes()) if datei.exists() else None
-    client = FinTS3PinTanClient(str(konto["blz"]), konto["benutzer"], _pin(konto["benutzer"]),
+    client = FinTS3PinTanClient(str(konto["blz"]), konto["benutzer"], _pin(konto),
                                 konto.get("server", ATRUVIA), product_id=konto["produkt_id"], from_data=daten)
     if interaktiv:
         from fints.utils import minimal_interactive_cli_bootstrap

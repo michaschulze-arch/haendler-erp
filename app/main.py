@@ -26,6 +26,7 @@ from .models import (Company, Invoice, Listing, Order, ShopPage, OrderItem, Prod
                      SyncState)
 from . import content as inhalte
 from . import accounting as buchhaltung
+from . import belege
 from . import importer
 from . import tracking as sendung
 from . import stock_sync as bestand
@@ -81,6 +82,9 @@ async def lifespan(app):
     ensure_companies(cfg)
     scheduler.add_job(run_sync, "interval", minutes=cfg.sync_interval_minutes,
                       id="sync", max_instances=1, coalesce=True)
+    if cfg.belegabruf_tag and any(c.belegabruf for c in cfg.companies):
+        scheduler.add_job(belege.monatlich, "cron", args=[cfg], day=cfg.belegabruf_tag, hour=8, minute=41,
+                          id="belegabruf", max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     scheduler.start()
     def first_run():
         run_sync()
@@ -846,6 +850,67 @@ def accounting_zip(company: str, monat: str):
             return RedirectResponse(f"/buchhaltung?company={quote(company)}&monat={monat}&msg=" + quote(f"Fehler: {e}"), 303)
     return Response(data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ---------------- Belege (Abrechnungen der Kanäle, tools/belegabruf) ----------------
+
+def _beleg_firma(company: str):
+    cc = next((c for c in cfg.companies if c.key == company), None)
+    if cc is None:
+        cc = next((c for c in cfg.companies if c.belegabruf), cfg.companies[0] if cfg.companies else None)
+    return cc
+
+
+def _monat_ok(monat: str) -> str:
+    if not re.fullmatch(r"\d{4}-\d{2}", monat or ""):
+        raise HTTPException(400, "Monat im Format JJJJ-MM")
+    return monat
+
+
+@app.get("/belege", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def belege_page(request: Request, company: str = "", monat: str = "", msg: str = ""):
+    monat = monat or belege.vormonat()
+    _monat_ok(monat)
+    cc = _beleg_firma(company)
+    return render(request, "belege.html", companies=cfg.companies, cc=cc, monat=monat, msg=msg,
+                  konten=belege.konten(cc) if cc else [], status=belege.status(cc, monat) if cc else {},
+                  dateien=belege.dateien(cc, monat) if cc else [],
+                  laeuft=belege.laufend.get(cc.key) if cc else None,
+                  meldung=belege.letzte_meldung.get(cc.key, "") if cc else "",
+                  tag=cfg.belegabruf_tag)
+
+
+@app.post("/belege/abrufen", dependencies=[Depends(auth)])
+def belege_abrufen(company: str = Form(...), monat: str = Form(...), test: str = Form(""), konto: str = Form("")):
+    _monat_ok(monat)
+    cc = _beleg_firma(company)
+    if not cc or not cc.belegabruf:
+        msg = "Fehler: Für diese Firma ist kein Belegabruf eingerichtet (config.yaml → belegabruf)"
+    elif belege.im_hintergrund(cc, monat, test=bool(test), nur_konto=[konto.lower()] if konto else None):
+        msg = ("Verbindungstest" if test else "Abruf") + " läuft – die Seite aktualisiert sich von selbst."
+    else:
+        msg = "Für diese Firma läuft bereits ein Abruf."
+    return RedirectResponse(f"/belege?company={quote(cc.key if cc else company)}&monat={monat}&msg=" + quote(msg), 303)
+
+
+@app.get("/belege/datei", dependencies=[Depends(auth)])
+def belege_datei(company: str, monat: str, pfad: str):
+    cc = _beleg_firma(company)
+    try:
+        p = belege.datei(cc, _monat_ok(monat), pfad)
+    except belege.BelegFehler:
+        raise HTTPException(404)
+    return FileResponse(p, filename=p.name)
+
+
+@app.get("/belege/paket", dependencies=[Depends(auth)])
+def belege_paket(company: str, monat: str):
+    cc = _beleg_firma(company)
+    try:
+        name, data = belege.paket(cc, _monat_ok(monat))
+    except belege.BelegFehler as e:
+        return RedirectResponse(f"/belege?company={quote(company)}&monat={monat}&msg=" + quote(f"Fehler: {e}"), 303)
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 # ---------------- Öffentliche Sendungsverfolgung (ohne Anmeldung) ----------------

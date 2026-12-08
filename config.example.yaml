@@ -10,6 +10,7 @@ web:
 
 sync_interval_minutes: 10   # wie oft abgerufen wird
 initial_days: 14            # beim allerersten Abruf so viele Tage zurück
+belegabruf_tag: 3           # Belege des Vormonats an diesem Tag holen (0 = nur von Hand)
 invoice_on_label: false     # true = Rechnung automatisch beim Erstellen des DHL-Labels
 invoice_auto_deliver: false # true = Rechnung danach automatisch zustellen (E-Mail bzw. Amazon-Upload)
 
@@ -52,6 +53,24 @@ companies:
       user: "einkauf@ihre-domain.de"
       password: "xxxx"
       from: "einkauf@ihre-domain.de"
+
+    # Belegabruf: Abrechnungen, Belege und Umsätze der Kanäle fürs Steuerbüro (Seite „Belege“).
+    # Nur lesende Zugänge. Alle Kanäle und Felder: tools/belegabruf/config.beispiel.yaml
+    belegabruf:
+      paypal:
+        - name: Konto-1
+          client_id: "xxx"
+          client_secret: "xxx"        # Live-App mit „Transaction Search“
+      stripe:
+        - name: Hauptkonto
+          api_key: "rk_live_xxx"      # eingeschränkter Schlüssel: Report Runs + Files lesen
+      otto:
+        - name: Hauptkonto
+          aktiv: false
+          client_id: "xxx"
+          client_secret: "xxx"        # App mit Scope „receipts“
+      # amazon, shopify, shopware5, ebay, billbee, tricoma, bank: siehe Beispiel im Werkzeug
+      # manuell: ["Bank: Kontoauszüge", "Belege: Eingangsrechnungen"]   # eigene Checkliste
 
     # DHL-Konten dieser Firma. Mehrere möglich; das erste ist Standard.
     dhl:

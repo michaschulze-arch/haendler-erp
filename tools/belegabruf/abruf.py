@@ -50,6 +50,70 @@ def vormonat() -> tuple[int, int]:
     return (h.year - 1, 12) if h.month == 1 else (h.year, h.month - 1)
 
 
+
+def konten(firma: dict):
+    """Alle Konten einer Firma als (Abschnitt, Modul, Ordnername, Konto)."""
+    for abschnitt, (modul, praefix) in QUELLEN.items():
+        for konto in firma.get(abschnitt) or []:
+            yield abschnitt, modul, f"{praefix}_{konto['name']}", konto
+
+
+def firma_abrufen(firma: dict, monat: Monat, ablage: Path, nur=None, nur_konto=None, test=False):
+    """Ruft alle aktiven Konten einer Firma für einen Monat ab und schreibt _Status.txt.
+    Gibt (Statuszeilen, Anzahl Fehler) zurück. Wird auch vom Händler-ERP verwendet."""
+    basis = ablage / firma["name"] / monat.label
+    log.info("=== %s (%s) ===", firma["name"], monat.label)
+    status, fehler, gesehen = [], 0, set()
+    for abschnitt, modul, name, konto in konten(firma):
+        if nur and abschnitt not in nur:
+            continue
+        if konto.get("aktiv", True) is False:
+            continue
+        if nur_konto and not any(k in name.lower() for k in nur_konto):
+            continue
+        if name in gesehen:  # zwei Konten gleichen Namens würden sich überschreiben
+            fehler += 1
+            status.append(f"[FEHLER] {name}: Kontoname doppelt – bitte in config.yaml eindeutig benennen")
+            continue
+        gesehen.add(name)
+        log.info("%s …", name)
+        try:
+            erg = [modul.test(konto)] if test else modul.abrufen(konto, monat, basis / name)
+            teilfehler = any(str(e).startswith("FEHLER") for e in erg)
+            fehler += teilfehler
+            status.append(f"[{'TEILWEISE' if teilfehler else 'OK'}] {name}: {'; '.join(erg)}")
+        except Exception as e:  # ein Konto darf die anderen nicht blockieren
+            fehler += 1
+            log.error("%s: %s", name, e)
+            log.debug(traceback.format_exc())
+            status.append(f"[FEHLER] {name}: {e}")
+    if test:
+        return status, fehler
+
+    basis.mkdir(parents=True, exist_ok=True)
+    status_datei = basis / "_Status.txt"
+    if (nur or nur_konto) and status_datei.exists():
+        # Teil-Abruf: Zeilen der nicht abgerufenen Konten aus der alten Statusliste übernehmen
+        alt = status_datei.read_text(encoding="utf-8").splitlines()
+        try:
+            von_i = alt.index("AUTOMATISCH ABGERUFEN") + 1
+            bis_i = alt.index("", von_i)
+        except ValueError:
+            von_i = bis_i = 0
+        neu_namen = {z.split("] ", 1)[1].split(":", 1)[0] for z in status if "] " in z}
+        behalten = [z for z in alt[von_i:bis_i] if "] " in z
+                    and z.split("] ", 1)[1].split(":", 1)[0] not in neu_namen]
+        status = behalten + status
+    manuell = firma.get("manuell", MANUELL)
+    text = [f"Buchhaltungsunterlagen {monat.label} – {firma['name']}",
+            f"Abgerufen: {datetime.now():%d.%m.%Y %H:%M}", "",
+            "AUTOMATISCH ABGERUFEN", *(status or ["(noch keine aktiven Konten)"]), "",
+            "NOCH MANUELL ABZULEGEN (in diesen Monatsordner)", *[f"[ ] {m}" for m in manuell]]
+    status_datei.write_text("\n".join(text), encoding="utf-8")
+    log.info("Fertig: %s (%s Fehler)", basis, fehler)
+    return status, fehler
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--monat", help="JJJJ-MM, Standard: Vormonat")
@@ -82,64 +146,10 @@ def main() -> int:
             continue
         if nur_firma and nur_firma not in firma["name"].lower():
             continue
-        basis = ablage / firma["name"] / monat.label
-        log.info("=== %s (%s) ===", firma["name"], monat.label)
-        status, fehler, gesehen = [], 0, set()
-        for abschnitt, (modul, praefix) in QUELLEN.items():
-            if nur and abschnitt not in nur:
-                continue
-            for konto in firma.get(abschnitt) or []:
-                if konto.get("aktiv", True) is False:
-                    continue
-                name = f"{praefix}_{konto['name']}"
-                if nur_konto and not any(k in name.lower() for k in nur_konto):
-                    continue
-                if name in gesehen:  # zwei Konten gleichen Namens würden sich überschreiben
-                    fehler += 1
-                    status.append(f"[FEHLER] {name}: Kontoname doppelt – bitte in config.yaml eindeutig benennen")
-                    continue
-                gesehen.add(name)
-                log.info("%s …", name)
-                try:
-                    if a.test:
-                        erg = [modul.test(konto)]
-                    else:
-                        erg = modul.abrufen(konto, monat, basis / name)
-                    teilfehler = any(str(e).startswith("FEHLER") for e in erg)
-                    fehler += teilfehler
-                    status.append(f"[{'TEILWEISE' if teilfehler else 'OK'}] {name}: {'; '.join(erg)}")
-                except Exception as e:  # ein Konto darf die anderen nicht blockieren
-                    fehler += 1
-                    log.error("%s: %s", name, e)
-                    log.debug(traceback.format_exc())
-                    status.append(f"[FEHLER] {name}: {e}")
+        status, fehler = firma_abrufen(firma, monat, ablage, nur=nur, nur_konto=nur_konto, test=a.test)
         fehler_gesamt += fehler
-
         if a.test:
             print(f"\n{firma['name']}:\n  " + ("\n  ".join(status) or "(keine aktiven Konten)"))
-            continue
-
-        basis.mkdir(parents=True, exist_ok=True)
-        status_datei = basis / "_Status.txt"
-        if (nur or nur_konto) and status_datei.exists():
-            # Teil-Abruf: Zeilen der nicht abgerufenen Konten aus der alten Statusliste übernehmen
-            alt = status_datei.read_text(encoding="utf-8").splitlines()
-            try:
-                von_i = alt.index("AUTOMATISCH ABGERUFEN") + 1
-                bis_i = alt.index("", von_i)
-            except ValueError:
-                von_i = bis_i = 0
-            neu_namen = {z.split("] ", 1)[1].split(":", 1)[0] for z in status if "] " in z}
-            behalten = [z for z in alt[von_i:bis_i] if "] " in z
-                        and z.split("] ", 1)[1].split(":", 1)[0] not in neu_namen]
-            status = behalten + status
-        manuell = firma.get("manuell", MANUELL)
-        text = [f"Buchhaltungsunterlagen {monat.label} – {firma['name']}",
-                f"Abgerufen: {datetime.now():%d.%m.%Y %H:%M}", "",
-                "AUTOMATISCH ABGERUFEN", *(status or ["(noch keine aktiven Konten)"]), "",
-                "NOCH MANUELL ABZULEGEN (in diesen Monatsordner)", *[f"[ ] {m}" for m in manuell]]
-        status_datei.write_text("\n".join(text), encoding="utf-8")
-        log.info("Fertig: %s (%s Fehler)", basis, fehler)
 
     return 1 if fehler_gesamt else 0
 

@@ -50,6 +50,7 @@ class CompanyConfig:
     smtp: dict = field(default_factory=dict)      # Mailversand (Lieferanten, Rechnungen)
     invoice: dict = field(default_factory=dict)   # Rechnungsdaten (USt-IdNr., Fußzeile, OSS ...)
     datev: dict = field(default_factory=dict)     # Berater-/Mandantennummer, SKR, Konten
+    belegabruf: dict = field(default_factory=dict)  # Konten für den Belegabruf (tools/belegabruf)
 
 
 @dataclass
@@ -83,6 +84,7 @@ class Config:
     invoice_on_label: bool = False      # Rechnung automatisch beim Erstellen des Labels
     invoice_auto_deliver: bool = False  # Rechnung danach automatisch zustellen (E-Mail/Amazon)
     initial_days: int = 14
+    belegabruf_tag: int = 3             # an diesem Tag im Monat werden die Belege des Vormonats geholt (0 = aus)
 
 
 def load_config(path: str = CONFIG_PATH) -> Config:
@@ -90,7 +92,8 @@ def load_config(path: str = CONFIG_PATH) -> Config:
         data = yaml.safe_load(f)
     companies = [CompanyConfig(key=c["key"], name=c["name"], address=c.get("address", []),
                                email=c.get("email", ""), smtp=c.get("smtp", {}),
-                               invoice=c.get("invoice", {}), datev=c.get("datev", {}))
+                               invoice=c.get("invoice", {}), datev=c.get("datev", {}),
+                               belegabruf=c.get("belegabruf") or {})
                  for c in data["companies"]]
     accounts, dhl_accounts, shops = [], [], []
     for c in data["companies"]:
@@ -129,6 +132,7 @@ def load_config(path: str = CONFIG_PATH) -> Config:
         invoice_on_label=data.get("invoice_on_label", False),
         invoice_auto_deliver=data.get("invoice_auto_deliver", False),
         initial_days=data.get("initial_days", 14),
+        belegabruf_tag=int(data.get("belegabruf_tag", 3)),
     )
 
 
