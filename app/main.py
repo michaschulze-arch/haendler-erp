@@ -94,7 +94,7 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
 from . import shop as laden  # noqa: E402
 
 MEDIA_DIR = versand.DATA_DIR / "media"
-laden.setup(cfg, templates, MEDIA_DIR, ("https://testament.net", "testament.net"))
+laden.setup(cfg, templates, MEDIA_DIR, ("https://sockenshoppen.de", "sockenshoppen.de"))  # = ATTRIBUTION_URL/TEXT
 app.include_router(laden.router)
 
 
@@ -140,8 +140,8 @@ def nav_counts() -> dict:
 
 
 # Pflichthinweis nach § 7(b) AGPL – siehe ZUSATZBEDINGUNGEN.md. Darf nicht entfernt werden.
-ATTRIBUTION_URL = "https://testament.net"
-ATTRIBUTION_TEXT = "testament.net"
+ATTRIBUTION_URL = "https://sockenshoppen.de"
+ATTRIBUTION_TEXT = "sockenshoppen.de"
 
 
 def render(request, name, **ctx):

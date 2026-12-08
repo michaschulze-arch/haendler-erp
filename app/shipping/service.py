@@ -136,7 +136,7 @@ def merge_pdfs(paths: list[Path]) -> Path | None:
 
 
 def _public_tracking_url(cfg: Config, o) -> str:
-    """Eigene Sendungsseite (mit Link auf testament.net), sonst direkt DHL."""
+    """Eigene Sendungsseite (mit Link auf sockenshoppen.de), sonst direkt DHL."""
     from ..tracking import token
     sh = next((x for x in cfg.shops if x.key == o.account_key and x.domain), None)
     if sh:  # Shop-Kunden landen auf der Sendungsseite der Shop-Domain

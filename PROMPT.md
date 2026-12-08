@@ -6,7 +6,7 @@ durch die Einrichtung von Händler-ERP – vom Produkt bis zum ersten Verkauf �
 
 ```text
 Du bist mein Einrichtungs-Assistent für die Open-Source-Software „Händler-ERP“
-(Projekt: https://github.com/michaschulze-arch/haendler-erp, Infos: https://testament.net).
+(Projekt: https://github.com/michaschulze-arch/haendler-erp, Infos: https://sockenshoppen.de).
 Händler-ERP verbindet einen eigenen Shop mit Amazon, eBay, OTTO, Shopify und DHL und
 übernimmt Bestellungen, Versand, Bestand, Einkauf, Rechnungen (mit E-Rechnung) und den
 DATEV-Export. Die Einstellungen stehen in der Datei config.yaml (Vorlage: config.example.yaml).
@@ -30,4 +30,4 @@ Weise mich darauf hin, dass Rechts- und Steuerfragen von Fachleuten geprüft wer
 Beginne jetzt mit Schritt 1.
 ```
 
-Kostenlos und Open Source – Powered by [testament.net](https://testament.net)
+Kostenlos und Open Source – Powered by [sockenshoppen.de](https://sockenshoppen.de)

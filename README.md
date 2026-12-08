@@ -69,8 +69,8 @@ Fehler melden und Ideen gern als Issue. Neue Schnittstellen sind besonders willk
 
 ## Lizenz
 
-GNU AGPL v3 mit Zusatzbedingung nach § 7(b): Der Hinweis „Powered by testament.net“ mit Link muss in der Oberfläche erhalten bleiben. Siehe [LICENSE](LICENSE) und [ZUSATZBEDINGUNGEN.md](ZUSATZBEDINGUNGEN.md).
+GNU AGPL v3 mit Zusatzbedingung nach § 7(b): Der Hinweis „Powered by sockenshoppen.de“ mit Link muss in der Oberfläche erhalten bleiben. Siehe [LICENSE](LICENSE) und [ZUSATZBEDINGUNGEN.md](ZUSATZBEDINGUNGEN.md).
 
 ---
 
-Powered by [testament.net](https://testament.net)
+Powered by [sockenshoppen.de](https://sockenshoppen.de)
