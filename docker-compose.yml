@@ -21,6 +21,6 @@ services:
       - ./data:/srv/data               # Label-PDFs, Rechnungen, Bilder
       - ./start:/srv/start:ro          # Startpaket (Produkte, Texte) für die Einrichtung
     ports:
-      - "127.0.0.1:8000:8000"   # nur lokal; von außen über HTTPS-Proxy (siehe Anleitung)
+      - "127.0.0.1:${APP_PORT:-8000}:8000"   # Port nur lokal; in Plesk per Docker-Proxyregel freigeben   # nur lokal; von außen über HTTPS-Proxy (siehe Anleitung)
 volumes:
   dbdata:
