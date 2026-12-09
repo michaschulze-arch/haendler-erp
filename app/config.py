@@ -65,6 +65,7 @@ class ShopConfig:
     shipping: dict = field(default_factory=lambda: {"DE": {"cost": 4.95, "free_from": 50.0}})
     payments: dict = field(default_factory=dict)   # {paypal: {...}, stripe: {...}, vorkasse: {...}}
     groups_menu: list = field(default_factory=list)  # Produktgruppen im Menü (leer = alle)
+    delivery_time: str = "1–3 Werktage"           # Lieferzeit (Pflichtangabe vor der Bestellung)
 
 
 @dataclass

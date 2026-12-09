@@ -24,10 +24,12 @@
     <div class="box">
       <h2 style="margin-top:0">Ihre Bestellung</h2>
       <table class="lines">
-        {% for l in lines %}<tr><td>{{ l.qty }} × {{ l.title }}</td><td class="num">{{ money(l.total) }}</td></tr>{% endfor %}
+        {% for l in lines %}<tr><td>{{ l.qty }} × {{ l.title }}
+          {% for f in l.features %}<br><span class="muted">{{ f }}</span>{% endfor %}</td><td class="num">{{ money(l.total) }}</td></tr>{% endfor %}
         <tr><td>Versand</td><td class="num" id="ship"></td></tr>
         <tr><td><strong>Gesamt</strong> <span class="muted">inkl. MwSt.</span></td><td class="num"><strong id="total"></strong></td></tr>
       </table>
+      <p class="muted" style="margin:8px 0 0">Lieferzeit: {{ sh.delivery_time }} nach Zahlungseingang (Deutschland)</p>
       <h2>Zahlungsart</h2>
       {% for key, p in providers %}
       <label class="pay"><input type="radio" name="zahlung" value="{{ key }}" {{ 'checked' if (f.zahlung == key) or (not f.zahlung and loop.first) }}>

@@ -27,6 +27,7 @@ from .models import (Company, Invoice, Listing, Order, ShopPage, OrderItem, Prod
 from . import content as inhalte
 from . import accounting as buchhaltung
 from . import importer
+from . import security as sicher
 from . import settings as einst
 from . import tracking as sendung
 from . import stock_sync as bestand
@@ -97,6 +98,10 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
 from . import shop as laden  # noqa: E402
 
 MEDIA_DIR = versand.DATA_DIR / "media"
+sicher.OWN_HOSTS.update(h for sh in cfg.shops if sh.domain for h in (sh.domain, "www." + sh.domain, "erp." + sh.domain))
+if cfg.public_url:
+    from urllib.parse import urlparse as _up
+    sicher.OWN_HOSTS.add(_up(cfg.public_url).netloc)
 laden.setup(cfg, templates, MEDIA_DIR, ("https://sockenshoppen.de", "sockenshoppen.de"))  # = ATTRIBUTION_URL/TEXT
 app.include_router(laden.router)
 
@@ -109,7 +114,12 @@ async def shop_domains(request: Request, call_next):
     if sh and not path.startswith(("/media/", "/sendung")):
         request.scope["path"] = f"/shop/{sh.key}" + (path if path != "" else "/")
         request.scope["shop_host"] = True
-    return await call_next(request)
+    if not sicher.same_origin(request):
+        return Response("Anfrage abgelehnt (fremde Herkunft).", status_code=403)
+    response = await call_next(request)
+    p = request.scope["path"]
+    sicher.security_headers(response, admin=not (p.startswith(("/shop/", "/sendung", "/media/")) or request.scope.get("shop_host")))
+    return response
 
 
 @app.get("/media/{name}")
@@ -123,11 +133,16 @@ def media(name: str):
 security = HTTPBasic()
 
 
-def auth(c: HTTPBasicCredentials = Depends(security)):
+def auth(request: Request, c: HTTPBasicCredentials = Depends(security)):
+    ip = sicher.client_ip(request)
+    if sicher.login_blocked(ip):  # Schutz gegen Passwort-Raten
+        raise HTTPException(429, "Zu viele Fehlversuche – bitte 15 Minuten warten.")
     ok_user = secrets.compare_digest(c.username.encode(), cfg.web_user.encode())
     ok_pw = secrets.compare_digest(c.password.encode(), cfg.web_password.encode())
     if not (ok_user and ok_pw):
+        sicher.login_failed(ip)
         raise HTTPException(401, headers={"WWW-Authenticate": "Basic"})
+    sicher.login_ok(ip)
 
 
 def nav_counts() -> dict:

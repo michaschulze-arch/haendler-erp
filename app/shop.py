@@ -184,7 +184,13 @@ def cart_lines(s, sh: ShopConfig, cart: dict) -> tuple[list[dict], Decimal]:
             continue
         total = D(p.price) * qty
         subtotal += total
-        lines.append({"p": p, "qty": qty, "total": total,
+        c = p.content or {}
+        feats = [b for b in (c.get("bullets") or []) if b][:2]
+        if not feats and c.get("description"):  # wesentliche Merkmale aus der Beschreibung
+            text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", c["description"])).strip()
+            m = re.search(r"Material:[^.·]{3,80}", text)
+            feats = [m.group(0).strip()] if m else [text[:140] + ("…" if len(text) > 140 else "")]
+        lines.append({"p": p, "qty": qty, "total": total, "features": feats,
                       "title": ((p.content or {}).get("title") or p.name or p.sku)
                       + (f" – {p.variant_label}" if p.variant_label else ""),
                       "image": ((p.content or {}).get("images") or [{}])[0].get("url", "")})
@@ -197,7 +203,8 @@ def render(request, sh: ShopConfig, name: str, **ctx):
         groups = sorted({p.group for p in visible_products(s, sh) if p.group})
     if sh.groups_menu:
         groups = [g for g in sh.groups_menu if g in groups]
-    ctx.update(sh=sh, base=base_url(request, sh), money=money, legal=LEGAL, pages=pg, menu=groups,
+    from .security import clean_html
+    ctx.update(sh=sh, base=base_url(request, sh), money=money, clean_html=clean_html, legal=LEGAL, pages=pg, menu=groups,
                cart_count=sum(read_cart(request, sh).values()), attribution_url=ATTR[0],
                attribution_text=ATTR[1], slugify=slugify)
     return _templates.TemplateResponse(request, f"shop/{name}", ctx)
@@ -572,6 +579,14 @@ def save_image(data: bytes, filename: str) -> str:
     ext = (Path(filename).suffix.lower() or ".jpg")[:6]
     if ext not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
         raise ValueError("Nur JPG, PNG, WEBP oder GIF")
+    try:  # wirklich ein Bild? (verhindert z. B. als .jpg getarnte Webseiten)
+        from PIL import Image
+        import io as _io
+        Image.open(_io.BytesIO(data)).verify()
+    except Exception:
+        raise ValueError("Die Datei ist kein gültiges Bild")
+    if ext == ".jpeg":
+        ext = ".jpg"
     name = hashlib.sha256(data).hexdigest()[:24] + ext
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     (MEDIA_DIR / name).write_bytes(data)

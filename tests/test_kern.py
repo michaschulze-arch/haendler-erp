@@ -71,3 +71,15 @@ def test_einstellungen_verschluesselt():
     token = _fernet(cfg).encrypt(b'{"x": "geheim"}').decode()
     assert "geheim" not in token and _fernet(cfg).decrypt(token.encode()) == b'{"x": "geheim"}'
     assert clean("BITTE EINTRAGEN") == "" and clean("DE123") == "DE123"
+
+
+def test_sicherheit():
+    from app.security import clean_html, same_origin
+    assert "<script" not in clean_html("<p>a</p><script>alert(1)</script>")
+    assert "onerror" not in clean_html('<img src="x" onerror="alert(1)">')
+    assert "javascript:" not in clean_html('<a href="javascript:alert(1)">x</a>')
+    req = lambda path, h: NS(method="POST", scope={"path": path}, headers=h)
+    assert not same_origin(req("/versandmeldung", {"host": "erp.x.de"}))
+    assert not same_origin(req("/versandmeldung", {"host": "erp.x.de", "origin": "https://evil.com"}))
+    assert same_origin(req("/versandmeldung", {"host": "erp.x.de", "origin": "https://erp.x.de"}))
+    assert same_origin(req("/sendung", {}))

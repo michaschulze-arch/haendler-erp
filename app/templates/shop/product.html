@@ -16,7 +16,7 @@
   <div>
     <h1>{{ item.title }}</h1>
     <div class="price" id="price">{{ money(item.variants[0].price) }}</div>
-    <div class="tax">inkl. MwSt., zzgl. <a href="{{ base }}/seite/versand-zahlung">Versand</a></div>
+    <div class="tax">inkl. MwSt., zzgl. <a href="{{ base }}/seite/versand-zahlung">Versand</a> · Lieferzeit: {{ sh.delivery_time }}</div>
     <form method="post" action="{{ base }}/warenkorb" style="margin-top:18px">
       {% if item.option_values %}
       {% set names = ["Farbe", "Größe", "Variante"] %}
@@ -51,7 +51,7 @@
       <p><button class="btn" id="addbtn" style="width:100%;margin-top:14px" {{ 'disabled' if item.soldout }}>{{ 'Ausverkauft' if item.soldout else 'In den Warenkorb' }}</button></p>
     </form>
     {% if item.bullets %}<ul class="features">{% for b in item.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
-    {% if item.description %}<div class="content">{{ item.description|safe }}</div>{% endif %}
+    {% if item.description %}<div class="content">{{ clean_html(item.description)|safe }}</div>{% endif %}
   </div>
 </div>
 {% endblock %}
