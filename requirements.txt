@@ -11,7 +11,7 @@ pypdf>=6.21.4
 tzdata
 reportlab==4.*
 itsdangerous==2.*
-drafthorse>=2025.1
+drafthorse>=2025.2.0
 factur-x>=3.0
 cryptography>=42
 starlette>=1.3.1
