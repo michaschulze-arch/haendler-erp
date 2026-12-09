@@ -88,6 +88,12 @@ def apply(cfg: Config, s) -> None:
             c.invoice = _merge(c.invoice, data.get("invoice", {}))
             c.smtp = _merge(c.smtp, data.get("smtp", {}))
             c.datev = _merge(c.datev, data.get("datev", {}))
+    for key, data in all_items(cfg, s, "shop:").items():
+        sh = next((x for x in cfg.shops if x.key == key), None)
+        if sh and data:
+            for k in ("delivery_time", "packs", "google_verification", "color", "logo_url", "shipping"):
+                if k in data:
+                    setattr(sh, k, data[k])
     for key, data in all_items(cfg, s, "zahlung:").items():
         sh = next((x for x in cfg.shops if x.key == key), None)
         if sh and data is not None:

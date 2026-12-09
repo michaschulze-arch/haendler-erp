@@ -4,7 +4,7 @@
 <h1>Einstellungen</h1>
 {% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') else 'ok' }}">{{ msg }}</div>{% endif %}
 <div class="pills">
-  {% for k, t in [("kanaele","Verkaufskanäle"),("dhl","DHL"),("firma","Firmendaten"),("zahlung","Zahlungsarten im Shop")] %}
+  {% for k, t in [("kanaele","Verkaufskanäle"),("dhl","DHL"),("firma","Firmendaten"),("zahlung","Zahlungsarten im Shop"),("shop","Shop & Google")] %}
   <a href="?tab={{ k }}" class="{{ 'on' if tab == k }}">{{ t }}</a>{% endfor %}
 </div>
 
@@ -112,6 +112,50 @@
       </div>
     </div>
     <div><button>Speichern</button></div>
+  </form>
+</div>
+{% else %}<div class="card muted">Noch kein eigener Shop eingerichtet.</div>{% endfor %}
+
+{% elif tab == "shop" %}
+{% for sh in shops %}{% set pk = sh.packs or {} %}
+<div class="card">
+  <h3>{{ sh.name }}</h3>
+  <form method="post" action="/einstellungen/shop" style="display:grid;gap:14px">
+    <input type="hidden" name="shop" value="{{ sh.key }}">
+    <div class="form-grid">
+      <label>Lieferzeit (steht auf jeder Produktseite)<input name="delivery_time" value="{{ sh.delivery_time }}"></label>
+      <label>Shop-Farbe<input name="color" type="color" value="{{ sh.color or '#1f6feb' }}"></label>
+    </div>
+    <div class="card" style="margin:0">
+      <strong>Sparpakete (Bundles)</strong>
+      <p class="muted">Abhaken, welche Packgrößen angeboten werden, und den Rabatt je Paar eintragen. Artikel, die schon ein Mehrfachpack sind („3 Paar“), werden nur einzeln verkauft. Bestand wird in Paaren gerechnet.</p>
+      <div class="form-grid">
+        {% for n in [1, 2, 3, 5, 6, 10, 12, 15, 20] %}
+        <label class="check" style="flex-direction:row;gap:8px;align-items:center">
+          <input type="checkbox" name="pack_{{ n }}" value="ja" {{ 'checked' if (n|string) in pk or n == 1 }} {{ 'disabled' if n == 1 }}> {{ n }} Paar
+          {% if n > 1 %}<input name="rabatt_{{ n }}" type="number" min="0" max="60" value="{{ pk.get(n|string, '') }}" placeholder="Rabatt %" style="max-width:110px">{% endif %}
+        </label>{% endfor %}
+      </div>
+    </div>
+    <div class="card" style="margin:0">
+      <strong>Google Search Console</strong>
+      <p class="muted">search.google.com/search-console → Property hinzufügen → „URL-Präfix“ → https://{{ sh.domains[0] if sh.domains else 'ihre-domain.de' }} → Methode „HTML-Tag“ → nur den Wert aus <code>content="…"</code> hier eintragen, speichern, dann bei Google auf „Bestätigen“. Danach unter „Sitemaps“ <code>sitemap.xml</code> einreichen.</p>
+      <label>Bestätigungscode<input name="google_verification" value="{{ sh.google_verification }}" placeholder="z. B. AbC123…"></label>
+    </div>
+    <div class="card" style="margin:0">
+      <strong>Google Merchant Center</strong>
+      <p class="muted">merchants.google.com → Produkte → Produktquellen → „Hinzufügen“ → „Datei unter einer URL“ → diese Adresse eintragen, täglich abrufen lassen:</p>
+      <p><code>https://{{ sh.domains[0] if sh.domains else 'ihre-domain.de' }}/google-feed.xml</code></p>
+      <p class="muted">Versand und Rückgabe stellen Sie im Merchant Center unter „Versand und Rückgaben“ ein (gleiche Werte wie im Shop).</p>
+    </div>
+    <div><button>Speichern</button></div>
+  </form>
+</div>
+<div class="card">
+  <h3>Neue Produkttexte einspielen ({{ sh.name }})</h3>
+  <p class="muted">JSON-Datei mit neuen Titeln, Beschreibungen, Bullet Points, Bild-Alttexten und Regeln (z. B. „Größe 51-53 nur in Schwarz“). Bilder bekommen dabei sprechende Dateinamen.</p>
+  <form method="post" action="/einstellungen/texte" enctype="multipart/form-data" style="display:flex;gap:10px;flex-wrap:wrap">
+    <input type="hidden" name="shop" value="{{ sh.key }}"><input type="file" name="datei" accept=".json" required><button>Einspielen</button>
   </form>
 </div>
 {% else %}<div class="card muted">Noch kein eigener Shop eingerichtet.</div>{% endfor %}

@@ -7,8 +7,8 @@
 <table class="lines">
   {% for l in lines %}
   <tr><td style="width:70px">{% if l.image %}<img src="{{ l.image }}" alt="" style="width:60px;height:60px;object-fit:cover;border-radius:8px">{% endif %}</td>
-      <td>{{ l.title }}<br><span class="muted">{{ money(l.p.price) }}</span></td>
-      <td style="width:90px"><input type="number" name="qty_{{ l.p.sku }}" value="{{ l.qty }}" min="0" max="99"></td>
+      <td>{{ l.title }}<br><span class="muted">{% if l.pack > 1 %}{{ money(l.pack_price) }} je {{ l.pack }}er-Pack ({{ money(l.unit) }}/Paar){% else %}{{ money(l.unit) }}{% endif %}</span></td>
+      <td style="width:90px"><input type="number" name="qty_{{ l.key }}" value="{{ l.qty }}" min="0" max="99" aria-label="Anzahl"></td>
       <td class="num">{{ money(l.total) }}</td></tr>
   {% endfor %}
   <tr><td></td><td>Zwischensumme</td><td></td><td class="num"><strong>{{ money(subtotal) }}</strong></td></tr>

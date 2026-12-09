@@ -17,6 +17,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from urllib.parse import quote_plus
 from itsdangerous import BadSignature, URLSafeSerializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -154,16 +155,44 @@ def group_products(products: list[Product], res: dict) -> list[dict]:
                         vals.append(x[i])
                 option_values.append(sorted(vals, key=lambda t: ([int(n) for n in re.findall(r"\d+", t)] or [999], t)))
         prices = [float(v.price) for v in g["variants"]]
-        out.append({"key": g["key"], "slug": m.slug or slugify(title), "title": title, "main": m,
+        colors, sizes = set(), set()
+        for v in g["variants"]:
+            for part in (v.variant_label or "").split(" / "):
+                part = part.strip()
+                if not part:
+                    continue
+                (sizes if re.search(r"\d", part) else colors).add(part)
+        text_all = " ".join([m.name or "", (c.get("title") or ""), m.group or "", c.get("keywords") or "",
+                             re.sub(r"<[^>]+>", " ", c.get("description") or "")]).lower()
+        out.append({"colors": colors, "sizes": sizes, "text": text_all,"key": g["key"], "slug": m.slug or slugify(title), "title": title, "main": m,
                     "variants": g["variants"], "images": images, "price_from": min(prices),
                     "price_varies": len(set(prices)) > 1, "group": m.group, "option_values": option_values,
-                    "variant_map": {v.variant_label: {"sku": v.sku, "price": money(v.price),
+                    "variant_map": {v.variant_label: {"sku": v.sku, "price": money(v.price), "price_num": float(v.price),
                                                       "available": v._available is None or v._available > 0}
                                     for v in g["variants"]},
                     "bullets": c.get("bullets") or [], "description": c.get("description") or "",
                     "seo_title": c.get("seo_title") or title, "seo_description": c.get("seo_description") or "",
                     "soldout": all(v._available is not None and v._available <= 0 for v in g["variants"])})
     return out
+
+
+def packs_for(sh: ShopConfig, p: Product) -> list[tuple[int, int]]:
+    """Pack-Größen für einen Artikel: [(Anzahl, Rabatt %)]. Artikel, die selbst schon ein Mehrfachpack sind, nur einzeln."""
+    if re.search(r"\b\d+\s*(paar\b|er\b|er-?pack|er-?set|er-?vorrat|-?pack\b)", f"{p.name} {(p.content or {}).get('title', '')}", re.I):
+        return [(1, 0)]
+    out = sorted((int(n), int(d)) for n, d in (sh.packs or {"1": 0}).items())
+    return out if out and out[0][0] == 1 else [(1, 0)] + out
+
+
+def _int(v, default: int) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def pack_unit_price(price, discount: int) -> Decimal:
+    return D(Decimal(str(price)) * (100 - discount) / 100)
 
 
 def shipping_cost(sh: ShopConfig, country: str, subtotal: Decimal) -> Decimal | None:
@@ -178,11 +207,17 @@ def shipping_cost(sh: ShopConfig, country: str, subtotal: Decimal) -> Decimal | 
 def cart_lines(s, sh: ShopConfig, cart: dict) -> tuple[list[dict], Decimal]:
     products = {p.sku: p for p in visible_products(s, sh)}
     lines, subtotal = [], Decimal("0")
-    for sku, qty in cart.items():
+    for cart_key, qty in cart.items():
+        sku, _, n = cart_key.partition("|")
         p = products.get(sku)
         if not p or qty <= 0:
             continue
-        total = D(p.price) * qty
+        packs = dict(packs_for(sh, p))
+        n = int(n or 1)
+        if n not in packs:
+            continue
+        unit = pack_unit_price(p.price, packs[n])  # Preis je Paar
+        total = unit * n * qty
         subtotal += total
         c = p.content or {}
         feats = [b for b in (c.get("bullets") or []) if b][:2]
@@ -190,9 +225,11 @@ def cart_lines(s, sh: ShopConfig, cart: dict) -> tuple[list[dict], Decimal]:
             text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", c["description"])).strip()
             m = re.search(r"Material:[^.·]{3,80}", text)
             feats = [m.group(0).strip()] if m else [text[:140] + ("…" if len(text) > 140 else "")]
-        lines.append({"p": p, "qty": qty, "total": total, "features": feats,
+        lines.append({"p": p, "qty": qty, "total": total, "features": feats, "pack": n, "unit": unit,
+                      "key": cart_key, "pack_price": unit * n,
                       "title": ((p.content or {}).get("title") or p.name or p.sku)
-                      + (f" – {p.variant_label}" if p.variant_label else ""),
+                      + (f" – {p.variant_label}" if p.variant_label else "")
+                      + (f" – {n}er-Pack" if n > 1 else ""),
                       "image": ((p.content or {}).get("images") or [{}])[0].get("url", "")})
     return lines, subtotal
 
@@ -212,14 +249,52 @@ def render(request, sh: ShopConfig, name: str, **ctx):
 
 # ---------------------------------------------------------------- Seiten
 
+def _size_key(t):
+    nums = [int(n) for n in re.findall(r"\d+", t)]
+    return (nums or [999], t)
+
+
+def _filtered(request, items):
+    q = (request.query_params.get("q") or "").strip().lower()
+    farbe = request.query_params.get("farbe") or ""
+    groesse = request.query_params.get("groesse") or ""
+    kat = request.query_params.get("kategorie") or ""
+    res = []
+    for i in items:
+        if q and not all(w in i["text"] for w in q.split()):
+            continue
+        if kat and slugify(i["group"] or "") != kat:
+            continue
+        if farbe or groesse:  # nur Produkte, die genau diese Kombination verfügbar haben
+            ok = False
+            for v in i["variants"]:
+                parts = [p.strip() for p in (v.variant_label or "").split(" / ")]
+                if (not farbe or farbe in parts) and (not groesse or groesse in parts) \
+                        and (v._available is None or v._available > 0):
+                    ok = True
+                    break
+            if not ok:
+                continue
+        res.append(i)
+    facets = {"farben": sorted({c for i in items for c in i["colors"]}),
+              "groessen": sorted({z for i in items for z in i["sizes"]}, key=_size_key),
+              "kategorien": sorted({i["group"] for i in items if i["group"]})}
+    active = {"q": request.query_params.get("q") or "", "farbe": farbe, "groesse": groesse, "kategorie": kat}
+    return res, facets, active
+
+
 @router.get("/shop/{key}/", response_class=HTMLResponse)
 def home(request: Request, key: str):
     sh = shop_by_key(key)
     with SessionLocal() as s:
         company = s.scalar(select(Company).where(Company.key == sh.company))
-        items = group_products(visible_products(s, sh), reserved(s, company.id))
+        all_items = group_products(visible_products(s, sh), reserved(s, company.id))
         start = pages(s, sh).get("start")
-    return render(request, sh, "home.html", items=items, start=start, title=sh.name, heading=None)
+    items, facets, active = _filtered(request, all_items)
+    filtering = any(active.values())
+    return render(request, sh, "home.html", items=items, start=None if filtering else start, title=sh.name,
+                  heading=("Suchergebnisse" if filtering else None), facets=facets, active=active,
+                  noindex=filtering)
 
 
 @router.get("/shop/{key}/kategorie/{group}", response_class=HTMLResponse)
@@ -227,12 +302,14 @@ def category(request: Request, key: str, group: str):
     sh = shop_by_key(key)
     with SessionLocal() as s:
         company = s.scalar(select(Company).where(Company.key == sh.company))
-        items = [i for i in group_products(visible_products(s, sh), reserved(s, company.id))
-                 if slugify(i["group"] or "") == group]
-    if not items:
+        all_items = group_products(visible_products(s, sh), reserved(s, company.id))
+    cat_items = [i for i in all_items if slugify(i["group"] or "") == group]
+    if not cat_items:
         raise HTTPException(404)
-    return render(request, sh, "home.html", items=items, start=None, title=f"{items[0]['group']} – {sh.name}",
-                  heading=items[0]["group"])
+    items, facets, active = _filtered(request, cat_items)
+    active["kategorie"] = group
+    return render(request, sh, "home.html", items=items, start=None, title=f"{cat_items[0]['group']} – {sh.name}",
+                  heading=cat_items[0]["group"], facets=facets, active=active)
 
 
 @router.get("/shop/{key}/p/{slug}", response_class=HTMLResponse)
@@ -240,9 +317,13 @@ def product(request: Request, key: str, slug: str):
     sh = shop_by_key(key)
     with SessionLocal() as s:
         company = s.scalar(select(Company).where(Company.key == sh.company))
-        item = next((i for i in group_products(visible_products(s, sh), reserved(s, company.id))
-                     if i["slug"] == slug), None)
-    if not item:
+        all_items = group_products(visible_products(s, sh), reserved(s, company.id))
+        item = next((i for i in all_items if i["slug"] == slug), None)
+    if not item:  # umbenannte Produkte: alte Adresse dauerhaft weiterleiten
+        moved = next((i for i in all_items if slug in ((i["main"].content or {}).get("old_slugs") or [])), None)
+        if moved:
+            q = ("?" + request.url.query) if request.url.query else ""
+            return RedirectResponse(f"{base_url(request, sh)}/p/{moved['slug']}{q}", 301)
         raise HTTPException(404)
     host = f"{request.url.scheme}://{request.url.netloc}"
     jsonld = {"@context": "https://schema.org", "@type": "Product", "name": item["title"], "sku": item["key"],
@@ -252,8 +333,11 @@ def product(request: Request, key: str, slug: str):
               "offers": {"@type": "AggregateOffer", "priceCurrency": "EUR", "lowPrice": item["price_from"],
                          "offerCount": len(item["variants"]),
                          "availability": "https://schema.org/OutOfStock" if item["soldout"] else "https://schema.org/InStock"}}
-    return render(request, sh, "product.html", item=item, jsonld=jsonld, title=f"{item['seo_title']} – {sh.name}",
-                  description=jsonld["description"][:160])
+    packs = packs_for(sh, item["main"])
+    pre = {"farbe": request.query_params.get("farbe", ""), "groesse": request.query_params.get("groesse", "")}
+    return render(request, sh, "product.html", item=item, jsonld=jsonld, title=item["seo_title"]
+                  if sh.name.lower() in item["seo_title"].lower() else f"{item['seo_title']} – {sh.name}",
+                  description=(item["seo_description"] or jsonld["description"])[:160], packs=packs, pre=pre)
 
 
 @router.get("/shop/{key}/products/{handle}")
@@ -297,11 +381,12 @@ async def cart_update(request: Request, key: str):
     form = await request.form()
     cart = read_cart(request, sh)
     if form.get("sku"):
-        sku, qty = form["sku"], int(form.get("qty") or 1)
-        cart[sku] = min(cart.get(sku, 0) + max(qty, 1), 99)
+        n, qty = _int(form.get("pack"), 1), _int(form.get("qty"), 1)
+        ck = f"{form['sku']}|{n}" if n > 1 else form["sku"]
+        cart[ck] = min(cart.get(ck, 0) + max(qty, 1), 99)
     for k, v in form.items():
         if k.startswith("qty_"):
-            cart[k[4:]] = max(0, min(int(v or 0), 99))
+            cart[k[4:]] = max(0, min(_int(v, 0), 99))
     cart = {k: v for k, v in cart.items() if v > 0}
     resp = RedirectResponse(f"{base_url(request, sh)}/warenkorb", 303)
     write_cart(resp, sh, cart)
@@ -365,10 +450,13 @@ async def checkout_place(request: Request, key: str):
             return RedirectResponse(f"{base}/warenkorb", 303)
         company = s.scalar(select(Company).where(Company.key == sh.company))
         res = reserved(s, company.id)
+        need: dict[str, int] = {}
+        for l in lines:
+            need[l["p"].sku] = need.get(l["p"].sku, 0) + l["qty"] * l["pack"]
         for l in lines:
             p = l["p"]
-            if p.sync_stock and p.stock - res.get(p.sku, 0) < l["qty"]:
-                return back(f"{l['title']}: leider nur noch {max(p.stock - res.get(p.sku, 0), 0)} Stück verfügbar.")
+            if p.sync_stock and p.stock - res.get(p.sku, 0) < need[p.sku]:
+                return back(f"{l['title']}: leider nur noch {max(p.stock - res.get(p.sku, 0), 0)} Paar verfügbar.")
         ship = shipping_cost(sh, form["land"], subtotal)
         if ship is None:
             return back("In dieses Land liefern wir leider nicht.")
@@ -383,7 +471,7 @@ async def checkout_place(request: Request, key: str):
                   raw={"shop": sh.key, "agb_bestaetigt": datetime.utcnow().isoformat(), "versand": str(ship),
                        "hinweis": form.get("hinweis", "")[:500]})
         for l in lines:
-            o.items.append(OrderItem(sku=l["p"].sku, title=l["title"], quantity=l["qty"], unit_price=D(l["p"].price)))
+            o.items.append(OrderItem(sku=l["p"].sku, title=l["title"], quantity=l["qty"] * l["pack"], unit_price=l["unit"]))
         s.add(o)
         s.commit()
         token = _order_token(o.id)
@@ -639,3 +727,114 @@ def readiness(cfg: Config, s, sh: ShopConfig) -> list[tuple[bool, str, str]]:
          else "Fußzeile der Rechnung fehlt (Geschäftsführer, HRB, Bank)", "/einstellungen?tab=firma"),
         (bool(sh.domain), f"Domain: {sh.domain or 'keine (nur Vorschau)'}", ""),
     ]
+
+
+# ---------------------------------------------------------------- Google Merchant Center
+
+@router.get("/shop/{key}/google-feed.xml")
+def google_feed(request: Request, key: str):
+    """Produkt-Feed für Google Merchant Center (kostenlose Einträge und Shopping-Anzeigen).
+    Je Variante und Pack-Größe ein Eintrag; Varianten sind über item_group_id verbunden."""
+    from xml.sax.saxutils import escape as x
+    sh = shop_by_key(key)
+    host = f"{request.url.scheme}://{request.url.netloc}"
+    base = host + base_url(request, sh)
+    with SessionLocal() as s:
+        company = s.scalar(select(Company).where(Company.key == sh.company))
+        items = group_products(visible_products(s, sh), reserved(s, company.id))
+    ship = sh.shipping.get("DE", {})
+    out = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel>',
+           f"<title>{x(sh.name)}</title><link>{x(base)}/</link><description>{x(sh.name)}</description>"]
+    for i in items:
+        desc = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", i["description"])).strip()[:4900]
+        imgs = [host + im["url"] if im["url"].startswith("/") else im["url"] for im in i["images"]]
+        kids = any(w in i["text"] for w in ("kinder", "baby", "kita"))
+        for v in i["variants"]:
+            parts = [p.strip() for p in (v.variant_label or "").split(" / ") if p.strip()]
+            color = next((p for p in parts if not re.search(r"\d", p)), "")
+            size = next((p for p in parts if re.search(r"\d", p)), "")
+            avail = "out_of_stock" if (v._available is not None and v._available <= 0) else "in_stock"
+            for n, disc in packs_for(sh, v):
+                price = pack_unit_price(v.price, disc) * n
+                title = i["title"] + (f" – {n}er-Pack" if n > 1 else "") + (f" – {color}" if color else "") + (f" – Gr. {size}" if size else "")
+                link = f"{base}/p/{i['slug']}?" + "&".join(f"{k}={quote_plus(val)}" for k, val in (("farbe", color), ("groesse", size), ("pack", str(n))) if val and (k != "pack" or n > 1))
+                e = ["<item>", f"<g:id>{x(v.sku + (f'-P{n}' if n > 1 else ''))}</g:id>", f"<g:title>{x(title[:150])}</g:title>",
+                     f"<g:description>{x(desc)}</g:description>", f"<g:link>{x(link)}</g:link>",
+                     f"<g:item_group_id>{x(i['key'])}</g:item_group_id>", f"<g:availability>{avail}</g:availability>",
+                     f"<g:price>{price:.2f} EUR</g:price>", f"<g:brand>{x(i['main'].brand or sh.name)}</g:brand>",
+                     "<g:condition>new</g:condition>", f"<g:google_product_category>{x(sh.google_category)}</g:google_product_category>",
+                     f"<g:product_type>{x(i['group'] or 'Socken')}</g:product_type>",
+                     f"<g:age_group>{'kids' if kids else 'adult'}</g:age_group>", "<g:gender>unisex</g:gender>"]
+                if n > 1:
+                    e.append(f"<g:multipack>{n}</g:multipack>")
+                if v.ean:
+                    e.append(f"<g:gtin>{x(v.ean)}</g:gtin>")
+                else:
+                    e.append("<g:identifier_exists>no</g:identifier_exists>")
+                if color:
+                    e.append(f"<g:color>{x(color)}</g:color>")
+                if size:
+                    e.append(f"<g:size>{x(size)}</g:size>")
+                if imgs:
+                    e.append(f"<g:image_link>{x(imgs[0])}</g:image_link>")
+                    e += [f"<g:additional_image_link>{x(u)}</g:additional_image_link>" for u in imgs[1:10]]
+                if ship:
+                    cost = 0 if ship.get("free_from") is not None and price >= D(ship["free_from"]) else D(ship.get("cost", 0))
+                    e.append(f"<g:shipping><g:country>DE</g:country><g:price>{cost:.2f} EUR</g:price></g:shipping>")
+                e.append("</item>")
+                out.append("".join(e))
+    out.append("</channel></rss>")
+    return Response("\n".join(out), media_type="application/xml")
+
+
+# ---------------------------------------------------------------- Texte-Import (Titel, Beschreibungen, Bildnamen)
+
+def seo_image_url(url: str, name: str, n: int) -> str:
+    m = re.match(r"^/media/([0-9a-f]{24})(?:/[^/]+)?\.?(jpg|jpeg|png|webp|gif)?$", url)
+    if not m:
+        m2 = re.match(r"^/media/([0-9a-f]{24})\.(jpg|jpeg|png|webp|gif)$", url)
+        if not m2:
+            return url
+        m = m2
+    h, ext = m.group(1), m.group(2) or url.rsplit(".", 1)[-1]
+    return f"/media/{h}/{slugify(name)[:70]}{'-' + str(n) if n > 1 else ''}.{ext}"
+
+
+def apply_texts(s, company_id: int, data: dict) -> dict:
+    """Neue Texte je Produkt (über den alten Handle/Slug zugeordnet) und Regeln für Varianten."""
+    products = s.scalars(select(Product).where(Product.company_id == company_id)).all()
+    by_group: dict[str, list[Product]] = {}
+    for p in products:
+        by_group.setdefault(p.parent_sku or p.sku, []).append(p)
+    done, hidden = 0, 0
+    for t in data.get("products", []):
+        main = next((p for p in products if p.slug == t["handle"]), None)
+        if not main:
+            continue
+        group = by_group.get(main.parent_sku or main.sku, [main])
+        old = dict(main.content or {})
+        imgs = []
+        for n, im in enumerate(old.get("images") or [], 1):
+            alt = t.get("alt") or t["title"]
+            alt_n = alt if n == 1 else f"{alt} – Ansicht {n}"
+            imgs.append({**im, "alt": alt_n, "url": seo_image_url(im["url"], t.get("slug") or t["title"], n)})
+        content = {**old, "title": t["title"], "description": t.get("description", old.get("description", "")),
+                   "bullets": t.get("bullets", old.get("bullets", [])), "seo_title": t.get("seo_title", ""),
+                   "seo_description": t.get("seo_description", ""), "images": imgs,
+                   "old_slugs": sorted(set(old.get("old_slugs") or []) | ({main.slug} if main.slug and main.slug != t.get("slug") else set()))}
+        for p in group:
+            p.content = content
+            p.name = t["title"][:500]
+        main.slug = t.get("slug") or main.slug
+        done += 1
+    for rule in data.get("rules", []):
+        size, colors = rule.get("size"), set(rule.get("only_colors") or [])
+        for p in products:
+            parts = [x.strip() for x in (p.variant_label or "").split(" / ")]
+            if size in parts and not (colors & set(parts)):
+                if p.shop_visible:
+                    hidden += 1
+                p.shop_visible = False
+    s.commit()
+    return {"products": done, "hidden": hidden}

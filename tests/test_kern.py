@@ -83,3 +83,16 @@ def test_sicherheit():
     assert not same_origin(req("/versandmeldung", {"host": "erp.x.de", "origin": "https://evil.com"}))
     assert same_origin(req("/versandmeldung", {"host": "erp.x.de", "origin": "https://erp.x.de"}))
     assert same_origin(req("/sendung", {}))
+
+
+def test_shop_packs_und_bildnamen():
+    from app.shop import pack_unit_price, packs_for, seo_image_url
+    sh = NS(packs={"1": 0, "3": 5, "10": 15})
+    assert packs_for(sh, NS(name="Business Socken", content={})) == [(1, 0), (3, 5), (10, 15)]
+    assert packs_for(sh, NS(name="Sneakersocken 5er-Pack", content={})) == [(1, 0)]
+    assert packs_for(sh, NS(name="Socken 6 Paar", content={})) == [(1, 0)]
+    assert pack_unit_price(10, 15) == Decimal("8.50")
+    h = "0123456789abcdef01234567"
+    assert seo_image_url(f"/media/{h}.jpg", "Anzugsocken Schwarz", 1) == f"/media/{h}/anzugsocken-schwarz.jpg"
+    assert seo_image_url(f"/media/{h}/alt.jpg", "Füßlinge", 2) == f"/media/{h}/fuesslinge-2.jpg"
+    assert seo_image_url("https://cdn.example.com/x.jpg", "x", 1) == "https://cdn.example.com/x.jpg"

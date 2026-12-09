@@ -22,7 +22,7 @@
       {% set names = ["Farbe", "Größe", "Variante"] %}
       {% for vals in item.option_values %}
       <label for="opt{{ loop.index0 }}">{{ names[loop.index0] if loop.index0 < 3 else "Option" }}</label>
-      <select id="opt{{ loop.index0 }}" class="opt">{% for v in vals %}<option>{{ v }}</option>{% endfor %}</select>
+      <select id="opt{{ loop.index0 }}" class="opt">{% for v in vals %}<option {{ 'selected' if v in (pre.farbe, pre.groesse) }}>{{ v }}</option>{% endfor %}</select>
       {% endfor %}
       <input type="hidden" name="sku" id="sku">
       <p id="avail" class="muted" style="margin:8px 0 0"></p>
@@ -32,7 +32,7 @@
           const key = [...document.querySelectorAll('select.opt')].map(s => s.value).join(' / ');
           const v = vmap[key], btn = document.getElementById('addbtn');
           document.getElementById('sku').value = v ? v.sku : '';
-          if (v) document.getElementById('price').textContent = v.price;
+          if (v) { window.basePrice = v.price_num; showPacks(); }
           const ok = v && v.available;
           btn.disabled = !ok; btn.textContent = ok ? 'In den Warenkorb' : (v ? 'Ausverkauft' : 'Diese Kombination gibt es nicht');
         }
@@ -41,11 +41,34 @@
       </script>
       {% elif item.variants|length > 1 %}
       <label for="sku">Variante</label>
-      <select name="sku" id="sku" onchange="document.getElementById('price').textContent=this.selectedOptions[0].dataset.price">
-        {% for v in item.variants %}<option value="{{ v.sku }}" data-price="{{ money(v.price) }}" {{ 'disabled' if v._available is not none and v._available <= 0 }}>
+      <select name="sku" id="sku" onchange="window.basePrice=+this.selectedOptions[0].dataset.num;showPacks()">
+        {% for v in item.variants %}<option value="{{ v.sku }}" data-num="{{ v.price|float }}" {{ 'disabled' if v._available is not none and v._available <= 0 }}>
           {{ v.variant_label or v.sku }}{{ ' – ausverkauft' if v._available is not none and v._available <= 0 }}</option>{% endfor %}
       </select>
       {% else %}<input type="hidden" name="sku" value="{{ item.variants[0].sku }}">{% endif %}
+      {% if packs|length > 1 %}
+      <label>Packgröße</label>
+      <div class="packs">{% set want = request.query_params.get('pack', '1') %}
+        {% for n, d in packs %}<label><input type="radio" name="pack" value="{{ n }}" data-n="{{ n }}" data-d="{{ d }}" {{ 'checked' if want == n|string or (loop.first and want not in packs|map('first')|map('string')|list) }}>
+          <span>{{ n }} {{ 'Paar' if n == 1 else 'Paar' }}</span><small class="pp" data-n="{{ n }}"></small>{% if d %}<small>spare {{ d }} %</small>{% endif %}</label>{% endfor %}
+      </div>
+      {% endif %}
+      <script>
+        window.basePrice = {{ item.variants[0].price|float }};
+        function eur(x) { return x.toLocaleString('de-DE', {style: 'currency', currency: 'EUR'}); }
+        function showPacks() {
+          const sel = document.querySelector('input[name=pack]:checked');
+          const n = sel ? +sel.dataset.n : 1, d = sel ? +sel.dataset.d : 0;
+          const unit = Math.round(window.basePrice * (100 - d)) / 100;
+          document.getElementById('price').textContent = eur(unit * n) + (n > 1 ? ' (' + eur(unit) + ' / Paar)' : '');
+          document.querySelectorAll('input[name=pack]').forEach(r => {
+            const u = Math.round(window.basePrice * (100 - r.dataset.d)) / 100;
+            r.parentNode.querySelector('.pp').textContent = eur(u * r.dataset.n);
+          });
+        }
+        document.querySelectorAll('input[name=pack]').forEach(r => r.addEventListener('change', showPacks));
+        window.addEventListener('DOMContentLoaded', showPacks);
+      </script>
       <label for="qty">Menge</label>
       <input type="number" id="qty" name="qty" value="1" min="1" max="99" style="max-width:110px">
       <p><button class="btn" id="addbtn" style="width:100%;margin-top:14px" {{ 'disabled' if item.soldout }}>{{ 'Ausverkauft' if item.soldout else 'In den Warenkorb' }}</button></p>

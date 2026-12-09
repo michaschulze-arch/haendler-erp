@@ -32,6 +32,9 @@ def main(argv=None):
     p2.add_argument("--titel", default="")
     p3 = sub.add_parser("pruefen", help="Checkliste: ist der Shop bereit?")
     p3.add_argument("--shop", required=True)
+    p4 = sub.add_parser("texte-import", help="Neue Produkttexte, Bildnamen und Varianten-Regeln aus JSON übernehmen")
+    p4.add_argument("--firma", required=True)
+    p4.add_argument("--datei", required=True)
     a = ap.parse_args(argv)
 
     cfg = load_config()
@@ -54,6 +57,15 @@ def main(argv=None):
             print(f"{st['products']} Produkte, {st['variants']} Varianten, {st['images']} Bilder – lade …")
             res = importer.package_apply(s, company.id, products, laden.save_image, take_stock=a.bestand)
         print(f"Fertig: {res['created']} neu, {res['updated']} aktualisiert, {res['images']} Bilder gespeichert.")
+
+    elif a.cmd == "texte-import":
+        data = json.loads(Path(a.datei).read_text(encoding="utf-8-sig"))
+        with SessionLocal() as s:
+            company = s.scalar(select(Company).where(Company.key == a.firma))
+            if not company:
+                sys.exit(f"Firma '{a.firma}' nicht in config.yaml")
+            res = laden.apply_texts(s, company.id, data)
+        print(f"Fertig: {res['products']} Produkte mit neuen Texten, {res['hidden']} Varianten ausgeblendet.")
 
     elif a.cmd == "seite":
         laden.shop_by_key(a.shop)

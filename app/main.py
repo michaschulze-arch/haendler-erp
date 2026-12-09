@@ -3,6 +3,7 @@
 Copyright (C) 2026 – Lizenz: GNU AGPL v3 mit Zusatzbedingungen nach § 7(b),
 siehe LICENSE und ZUSATZBEDINGUNGEN.md.
 """
+import json
 import logging
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -120,6 +121,13 @@ async def shop_domains(request: Request, call_next):
     p = request.scope["path"]
     sicher.security_headers(response, admin=not (p.startswith(("/shop/", "/sendung", "/media/")) or request.scope.get("shop_host")))
     return response
+
+
+@app.get("/media/{hash}/{seoname}")
+def media_named(hash: str, seoname: str):
+    """Bild mit sprechendem Dateinamen (für Google-Bildersuche), z. B. /media/<hash>/anzugsocken-schwarz.jpg."""
+    ext = seoname.rsplit(".", 1)[-1].lower() if "." in seoname else ""
+    return media(f"{hash}.{ext}")
 
 
 @app.get("/media/{name}")
@@ -1186,6 +1194,48 @@ async def company_save(request: Request):
         except Exception as e:
             msg = f"Fehler: Gespeichert, aber Testmail fehlgeschlagen – {e}"
     return RedirectResponse(f"/einstellungen?tab=firma&msg=" + quote(msg) + f"#{key}", 303)
+
+
+@app.post("/einstellungen/shop", dependencies=[Depends(auth)])
+async def shop_settings_save(request: Request):
+    f = await request.form()
+    key = f["shop"]
+    if not any(x.key == key for x in cfg.shops):
+        raise HTTPException(404)
+    packs = {"1": 0}
+    for n in (2, 3, 5, 6, 10, 12, 15, 20):
+        if f.get(f"pack_{n}") == "ja":
+            try:
+                packs[str(n)] = max(0, min(int(f.get(f"rabatt_{n}") or 0), 60))
+            except ValueError:
+                packs[str(n)] = 0
+    color = f.get("color", "")
+    data = {"delivery_time": (f.get("delivery_time") or "1–3 Werktage").strip()[:60], "packs": packs,
+            "google_verification": re.sub(r"[^A-Za-z0-9_\-]", "", f.get("google_verification", ""))[:100]}
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        data["color"] = color
+    with SessionLocal() as s:
+        einst.put(cfg, s, f"shop:{key}", {**(einst.get(cfg, s, f"shop:{key}") or {}), **data})
+        einst.apply(cfg, s)
+    return RedirectResponse("/einstellungen?tab=shop&msg=" + quote("Gespeichert"), 303)
+
+
+@app.post("/einstellungen/texte", dependencies=[Depends(auth)])
+async def shop_texts_upload(request: Request):
+    from . import shop as laden
+    f = await request.form()
+    sh = next((x for x in cfg.shops if x.key == f.get("shop")), None)
+    if not sh:
+        raise HTTPException(404)
+    try:
+        data = json.loads((await f["datei"].read(5_000_000)).decode("utf-8-sig"))
+    except (ValueError, UnicodeDecodeError, KeyError, AttributeError):
+        return RedirectResponse("/einstellungen?tab=shop&msg=" + quote("Fehler: keine gültige JSON-Datei"), 303)
+    with SessionLocal() as s:
+        company = s.scalar(select(Company).where(Company.key == sh.company))
+        res = laden.apply_texts(s, company.id, data)
+    msg = f"{res['products']} Produkte mit neuen Texten, {res['hidden']} Varianten ausgeblendet"
+    return RedirectResponse("/einstellungen?tab=shop&msg=" + quote(msg), 303)
 
 
 @app.post("/einstellungen/zahlung", dependencies=[Depends(auth)])

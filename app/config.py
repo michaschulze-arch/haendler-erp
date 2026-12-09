@@ -66,6 +66,9 @@ class ShopConfig:
     payments: dict = field(default_factory=dict)   # {paypal: {...}, stripe: {...}, vorkasse: {...}}
     groups_menu: list = field(default_factory=list)  # Produktgruppen im Menü (leer = alle)
     delivery_time: str = "1–3 Werktage"           # Lieferzeit (Pflichtangabe vor der Bestellung)
+    packs: dict = field(default_factory=lambda: {"1": 0, "3": 5, "5": 10, "10": 15})  # Pack-Größe -> Rabatt in %
+    google_verification: str = ""                  # Search-Console-Code (Meta-Tag „content“)
+    google_category: str = "209"                   # Google-Produktkategorie (209 = Socken)
 
 
 @dataclass

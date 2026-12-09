@@ -3,13 +3,31 @@
 {% if start and (start.title or start.body) %}
 <section class="hero"><h1>{{ start.title or sh.name }}</h1>{% if start.body %}<p>{{ start.body }}</p>{% endif %}</section>
 {% elif heading %}<h1>{{ heading }}</h1>{% else %}<h1>{{ sh.name }}</h1>{% endif %}
+{% if facets %}
+<form class="filterbar" method="get" action="" role="search">
+  <input name="q" value="{{ active.q }}" placeholder="Suchbegriff, z. B. Wolle" aria-label="Suchbegriff">
+  {% if facets.groessen %}<select name="groesse" aria-label="Größe" onchange="this.form.submit()"><option value="">Alle Größen</option>
+    {% for g in facets.groessen %}<option {{ 'selected' if g == active.groesse }}>{{ g }}</option>{% endfor %}</select>{% endif %}
+  {% if facets.farben %}<select name="farbe" aria-label="Farbe" onchange="this.form.submit()"><option value="">Alle Farben</option>
+    {% for f in facets.farben %}<option {{ 'selected' if f == active.farbe }}>{{ f }}</option>{% endfor %}</select>{% endif %}
+  {% if facets.kategorien|length > 1 and not heading_is_cat %}<select name="kategorie" aria-label="Kategorie" onchange="this.form.submit()"><option value="">Alle Kategorien</option>
+    {% for k in facets.kategorien %}<option value="{{ slugify(k) }}" {{ 'selected' if slugify(k) == active.kategorie }}>{{ k }}</option>{% endfor %}</select>{% endif %}
+  <button class="btn">Finden</button>
+</form>
+{% if active.q or active.farbe or active.groesse %}<div class="chips">
+  {% if active.q %}<span>„{{ active.q }}“</span>{% endif %}{% if active.groesse %}<span>Größe {{ active.groesse }}</span>{% endif %}
+  {% if active.farbe %}<span>{{ active.farbe }}</span>{% endif %}<a href="?">Filter zurücksetzen ✕</a>
+  <span class="muted">{{ items|length }} Treffer</span></div>{% endif %}
+{% endif %}
 <div class="grid">
   {% for i in items %}
-  <a class="card" href="{{ base }}/p/{{ i.slug }}">
+  {% set qs = [] %}{% if active and active.farbe %}{% set _ = qs.append('farbe=' ~ active.farbe|urlencode) %}{% endif %}
+  {% if active and active.groesse %}{% set _ = qs.append('groesse=' ~ active.groesse|urlencode) %}{% endif %}
+  <a class="card" href="{{ base }}/p/{{ i.slug }}{{ ('?' ~ qs|join('&')) if qs }}">
     <div class="img">{% if i.images %}<img src="{{ i.images[0].url }}" alt="{{ i.images[0].alt or i.title }}" loading="lazy">{% endif %}</div>
     <div class="t">{{ i.title }}</div>
     <div class="p">{{ 'ab ' if i.price_varies }}{{ money(i.price_from) }}{% if i.soldout %} · ausverkauft{% endif %}</div>
   </a>
-  {% else %}<p class="muted">Hier erscheinen bald unsere Produkte.</p>{% endfor %}
+  {% else %}<p class="muted">{{ 'Keine passenden Socken gefunden – bitte Filter ändern.' if active and (active.q or active.farbe or active.groesse) else 'Hier erscheinen bald unsere Produkte.' }}</p>{% endfor %}
 </div>
 {% endblock %}

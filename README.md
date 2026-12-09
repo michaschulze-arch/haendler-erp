@@ -38,6 +38,13 @@
 <td><img src="docs/screenshots/sendungsverfolgung.png" alt="Sendungsverfolgung für Kunden" width="260"></td>
 </tr></table>
 
+
+### Shop: Suche, Filter, Sparpakete, Google
+- Suche und Filter nach Größe, Farbe und Kategorie direkt auf der Startseite
+- Sparpakete (z. B. 1/3/5/10 Paar) mit Rabatt je Paar – unter *Einstellungen → Shop & Google* abhaken
+- Google-Merchant-Feed unter `/google-feed.xml`, Search-Console-Bestätigung per Eingabefeld
+- Neue Produkttexte und sprechende Bildnamen per JSON (`python -m app.cli texte-import`), alte Adressen leiten per 301 weiter
+
 ## In 2 Minuten ausprobieren (Demo)
 
 ```bash
