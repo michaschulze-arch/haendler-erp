@@ -16,6 +16,8 @@ services:
       DATABASE_URL: postgresql+psycopg2://erp:${DB_PASSWORD}@db:5432/erp
       ERP_CONFIG: /srv/config.yaml
       DATA_DIR: /srv/data
+      EBAY_VERIFICATION_TOKEN: ${EBAY_VERIFICATION_TOKEN:-}   # eBay-Kontolöschung, nur in .env
+      EBAY_ENDPOINT_URL: ${EBAY_ENDPOINT_URL:-}
     volumes:
       - ./${ERP_CONFIG:-config.yaml}:/srv/config.yaml:ro
       - ./data:/srv/data               # Label-PDFs, Rechnungen, Bilder

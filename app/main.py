@@ -24,7 +24,7 @@ from .config import dhl_for_account, load_config
 from .db import SessionLocal, init_db
 from .connectors import CAPABILITY_LABELS, CONNECTORS, get_connector
 from .models import (Company, Invoice, Listing, Order, ShopPage, OrderItem, Product, PurchaseOrder, Supplier,
-                     SyncState)
+                     SyncState, EbayKontoloeschung)
 from . import content as inhalte
 from . import accounting as buchhaltung
 from . import importer
@@ -112,7 +112,7 @@ async def shop_domains(request: Request, call_next):
     """Aufrufe über eine Shop-Domain landen im Shop; die Verwaltung ist dort nicht erreichbar."""
     sh = laden.shop_for_host(request.headers.get("host", ""))
     path = request.scope["path"]
-    if sh and not path.startswith(("/media/", "/sendung")):
+    if sh and not path.startswith(("/media/", "/sendung", "/ebay/konto-loeschung")):
         request.scope["path"] = f"/shop/{sh.key}" + (path if path != "" else "/")
         request.scope["shop_host"] = True
     if not sicher.same_origin(request):
@@ -121,6 +121,10 @@ async def shop_domains(request: Request, call_next):
     p = request.scope["path"]
     sicher.security_headers(response, admin=not (p.startswith(("/shop/", "/sendung", "/media/")) or request.scope.get("shop_host")))
     return response
+
+
+from . import ebay_loeschung  # noqa: E402
+app.include_router(ebay_loeschung.router)
 
 
 @app.get("/media/{hash}/{seoname}")
@@ -1064,7 +1068,11 @@ def settings_page(request: Request, tab: str = "kanaele", msg: str = ""):
     channels = {k: c for k, c in CONNECTORS.items() if c.fields}
     accounts = [a for a in cfg.accounts if a.channel in channels]
     firma = {c.key: c for c in cfg.companies}
+    with SessionLocal() as s:
+        ebay_del_count = s.scalar(select(func.count()).select_from(EbayKontoloeschung)) or 0
+    ebay_del = {"ready": all(ebay_loeschung.env()), "endpoint": ebay_loeschung.env()[1]}
     return render(request, "einstellungen.html", tab=tab, msg=msg, channels=channels, accounts=accounts,
+                  ebay_del=ebay_del, ebay_del_count=ebay_del_count,
                   states=_sync_states(), companies=cfg.companies, dhl=cfg.dhl_accounts, shops=cfg.shops,
                   firma=firma, clean=einst.clean, products=PRODUCTS, product_keys=PRODUCT_KEYS,
                   clean_lines=lambda lines: "\n".join(str(l) for l in (lines or []) if einst.clean(str(l))))

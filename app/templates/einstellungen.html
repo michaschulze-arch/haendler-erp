@@ -27,6 +27,12 @@
       <td><a class="btn btn-light" href="/einstellungen/konto?key={{ a.key }}">Bearbeiten</a></td></tr>
   {% else %}<tr><td colspan="5" class="muted">Noch kein Kanal verbunden.</td></tr>{% endfor %}
 </table></div>
+<div class="card">
+  <h3>eBay: Benachrichtigung bei Kontolöschung</h3>
+  {% if ebay_del.ready %}<p><span class="badge b-versendet">eingerichtet</span> Endpoint: <code>{{ ebay_del.endpoint }}</code></p>
+  {% else %}<p><span class="badge b-storniert">fehlt</span> In der <code>.env</code> auf dem Server <code>EBAY_VERIFICATION_TOKEN</code> und <code>EBAY_ENDPOINT_URL</code> setzen, dann <code>docker compose up -d</code>.</p>{% endif %}
+  <p class="muted">Bei developer.ebay.com → Alerts &amp; Notifications → „Marketplace Account Deletion“ dieselbe Adresse und denselben Token eintragen. Bisher gemeldete Kontolöschungen: {{ ebay_del_count }}</p>
+</div>
 
 {% elif tab == "dhl" %}
 <div class="card">
@@ -139,13 +145,13 @@
     </div>
     <div class="card" style="margin:0">
       <strong>Google Search Console</strong>
-      <p class="muted">search.google.com/search-console → Property hinzufügen → „URL-Präfix“ → https://{{ sh.domains[0] if sh.domains else 'ihre-domain.de' }} → Methode „HTML-Tag“ → nur den Wert aus <code>content="…"</code> hier eintragen, speichern, dann bei Google auf „Bestätigen“. Danach unter „Sitemaps“ <code>sitemap.xml</code> einreichen.</p>
+      <p class="muted">search.google.com/search-console → Property hinzufügen → „URL-Präfix“ → https://{{ sh.domain or 'ihre-domain.de' }} → Methode „HTML-Tag“ → nur den Wert aus <code>content="…"</code> hier eintragen, speichern, dann bei Google auf „Bestätigen“. Danach unter „Sitemaps“ <code>sitemap.xml</code> einreichen.</p>
       <label>Bestätigungscode<input name="google_verification" value="{{ sh.google_verification }}" placeholder="z. B. AbC123…"></label>
     </div>
     <div class="card" style="margin:0">
       <strong>Google Merchant Center</strong>
       <p class="muted">merchants.google.com → Produkte → Produktquellen → „Hinzufügen“ → „Datei unter einer URL“ → diese Adresse eintragen, täglich abrufen lassen:</p>
-      <p><code>https://{{ sh.domains[0] if sh.domains else 'ihre-domain.de' }}/google-feed.xml</code></p>
+      <p><code>https://{{ sh.domain or 'ihre-domain.de' }}/google-feed.xml</code></p>
       <p class="muted">Versand und Rückgabe stellen Sie im Merchant Center unter „Versand und Rückgaben“ ein (gleiche Werte wie im Shop).</p>
     </div>
     <div><button>Speichern</button></div>

@@ -4,7 +4,7 @@ import time
 from collections import defaultdict, deque
 from urllib.parse import urlparse
 
-PUBLIC_POST = re.compile(r"^/(sendung|shop/[^/]+/(warenkorb|kasse))$")
+PUBLIC_POST = re.compile(r"^/(sendung|ebay/konto-loeschung|shop/[^/]+/(warenkorb|kasse))$")
 _fails: dict[str, deque] = defaultdict(deque)
 OWN_HOSTS: set[str] = set()  # eigene Domains (aus der Konfiguration), siehe main.py
 MAX_FAILS, WINDOW = 10, 15 * 60

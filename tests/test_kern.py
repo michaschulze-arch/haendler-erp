@@ -96,3 +96,18 @@ def test_shop_packs_und_bildnamen():
     assert seo_image_url(f"/media/{h}.jpg", "Anzugsocken Schwarz", 1) == f"/media/{h}/anzugsocken-schwarz.jpg"
     assert seo_image_url(f"/media/{h}/alt.jpg", "Füßlinge", 2) == f"/media/{h}/fuesslinge-2.jpg"
     assert seo_image_url("https://cdn.example.com/x.jpg", "x", 1) == "https://cdn.example.com/x.jpg"
+
+
+def test_ebay_loeschung_challenge(monkeypatch, tmp_path):
+    import hashlib, os
+    monkeypatch.setenv("EBAY_VERIFICATION_TOKEN", "t" * 40)
+    monkeypatch.setenv("EBAY_ENDPOINT_URL", "https://sockenkaufen.de/ebay/konto-loeschung")
+    from app.ebay_loeschung import ebay_challenge_response, ebay_deletion_challenge
+    want = hashlib.sha256(b"abc123" + b"t" * 40 + b"https://sockenkaufen.de/ebay/konto-loeschung").hexdigest()
+    assert ebay_challenge_response("abc123", "t" * 40, "https://sockenkaufen.de/ebay/konto-loeschung") == want
+    r = ebay_deletion_challenge("abc123")
+    assert r.status_code == 200 and r.media_type == "application/json"
+    import json
+    assert json.loads(r.body) == {"challengeResponse": want}
+    from app.security import PUBLIC_POST
+    assert PUBLIC_POST.match("/ebay/konto-loeschung")

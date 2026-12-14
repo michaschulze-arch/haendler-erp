@@ -248,3 +248,12 @@ class ShopPage(Base):
     slug: Mapped[str] = mapped_column(String(100), primary_key=True)
     title: Mapped[str] = mapped_column(String(200), default="")
     body: Mapped[str] = mapped_column(Text, default="")
+
+
+class EbayKontoloeschung(Base):
+    """Von eBay gemeldete Kontolöschung eines Käufers (Marketplace Account Deletion)."""
+    __tablename__ = "ebay_kontoloeschungen"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    user_id: Mapped[str] = mapped_column(String(100), default="")
+    username: Mapped[str] = mapped_column(String(100), default="")
