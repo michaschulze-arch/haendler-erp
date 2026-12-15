@@ -264,7 +264,8 @@ def fetch_shopify_public(base_url: str, collection: str = "", vendors: list[str]
     if not base.startswith("http"):
         base = "https://" + base
     path = f"/collections/{collection}/products.json" if collection else "/products.json"
-    want = {v.strip().lower() for v in (vendors or []) if v.strip()}
+    norm = lambda b: (b or "").replace("®", "").replace("™", "").strip().lower()  # noqa: E731
+    want = {norm(v) for v in (vendors or []) if v.strip()}
     out, page = [], 1
     with httpx.Client(timeout=30, follow_redirects=True, headers={"User-Agent": "haendler-erp"}) as c:
         while True:
@@ -274,7 +275,7 @@ def fetch_shopify_public(base_url: str, collection: str = "", vendors: list[str]
             if not items:
                 break
             for p in items:
-                if want and (p.get("vendor") or "").strip().lower() not in want:
+                if want and norm(p.get("vendor")) not in want:
                     continue
                 names = [o.get("name") for o in p.get("options") or []]
                 variants = []
