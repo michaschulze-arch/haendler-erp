@@ -308,6 +308,32 @@ def home(request: Request, key: str):
                   noindex=filtering)
 
 
+def link_terms(html: str, base: str, current: str, items: list) -> str:
+    """Erste Erwähnung anderer Kategorien und Marken im Text automatisch verlinken (nur außerhalb von Tags/Links)."""
+    if not html:
+        return html
+    targets = {}
+    for i in items:
+        if i["group"] and i["group"] != current:
+            targets[i["group"]] = f"{base}/kategorie/{slugify(i['group'])}"
+        if i["brand"] and i["brand"] != current:
+            targets[i["brand"].replace("®", "")] = f"{base}/marke/{slugify(i['brand'])}"
+    parts = re.split(r"(<a\b.*?</a>|<[^>]+>)", html, flags=re.S | re.I)
+    done = set()
+    for term in sorted(targets, key=len, reverse=True):
+        pat = re.compile(r"(?<![\w-])(" + re.escape(term) + r")(?![\w-])")
+        for n, part in enumerate(parts):
+            if term in done or part.startswith("<"):
+                continue
+            new, k = pat.subn(lambda m: f'<a href="{targets[term]}">{m.group(1)}</a>', part, count=1)
+            if k:
+                parts[n] = new
+                done.add(term)
+                parts = re.split(r"(<a\b.*?</a>|<[^>]+>)", "".join(parts), flags=re.S | re.I)
+                break
+    return "".join(parts)
+
+
 def seo_text(sh, kind: str, slug: str):
     """Eigener Text für eine Kategorie- oder Markenseite (im Admin pflegbar): title = Einleitung, body = Text unten."""
     with SessionLocal() as s:
@@ -329,8 +355,12 @@ def _landing(request, key: str, heading: str, intro: str, pick, preset: dict, te
         active[k] = active[k] or v
     filtering = any(request.query_params.get(k) for k in ("q", "farbe", "groesse", "marke", "paar", "kategorie"))
     intro = (text or {}).get("intro") or intro
+    b = base_url(request, sh)
+    crumbs = [("Startseite", f"{b}/"), (heading, "")]
+    rel_cats = sorted({i["group"] for i in sel if i["group"]})
     return render(request, sh, "home.html", items=items, start=None, title=f"{heading} – {sh.name}", heading=heading,
-                  intro=intro, seo_body=(text or {}).get("body", ""), facets=facets, active=active, noindex=filtering,
+                  intro=intro, seo_body=link_terms((text or {}).get("body", ""), b, heading, all_items), crumbs=crumbs,
+                  rel_cats=rel_cats, facets=facets, active=active, noindex=filtering,
                   description=intro[:160],
                   canonical=str(request.url).split("?")[0])
 
@@ -387,9 +417,12 @@ def category(request: Request, key: str, group: str):
     name = cat_items[0]["group"]
     filtering = any(request.query_params.get(k) for k in ("q", "farbe", "groesse", "marke", "paar"))
     txt = seo_text(sh, "kategorie", group) or {}
+    brands = {i["brand"] for i in cat_items}
+    rel_cats = sorted({i["group"] for i in all_items if i["group"] and i["group"] != name and i["brand"] in brands})
     return render(request, sh, "home.html", items=items, start=None, title=f"{name} – {sh.name}", heading=name,
                   intro=txt.get("intro") or f"{name} in allen Größen und Farben – einzeln oder im Vorteilspack.",
-                  seo_body=txt.get("body", ""), facets=facets, active=active,
+                  seo_body=link_terms(txt.get("body", ""), base_url(request, sh), name, all_items),
+                  rel_cats=rel_cats, crumbs=[("Startseite", f"{base_url(request, sh)}/"), (name, "")], facets=facets, active=active,
                   heading_is_cat=True, noindex=filtering, description=f"{name} kaufen bei {sh.name}: alle Größen, Farben und Packgrößen.",
                   canonical=str(request.url).split("?")[0])
 
@@ -415,11 +448,30 @@ def product(request: Request, key: str, slug: str):
               "offers": {"@type": "AggregateOffer", "priceCurrency": "EUR", "lowPrice": item["price_from"],
                          "offerCount": len(item["variants"]),
                          "availability": "https://schema.org/OutOfStock" if item["soldout"] else "https://schema.org/InStock"}}
+    # Interne Verlinkung: Brotkrumen, andere Packgrößen, ähnliche Produkte, Marke/Kategorie/Größen
+    base = base_url(request, sh)
+    host_base = f"{host}{base}"
+    crumbs = [("Startseite", f"{base}/")]
+    if item["group"]:
+        crumbs.append((item["group"], f"{base}/kategorie/{slugify(item['group'])}"))
+    crumbs.append((item["title"], ""))
+    jsonld_bc = {"@context": "https://schema.org", "@type": "BreadcrumbList",
+                 "itemListElement": [{"@type": "ListItem", "position": n, "name": t,
+                                      **({"item": host + u if u.startswith("/") else u} if u else {})}
+                                     for n, (t, u) in enumerate(crumbs, 1)]}
+    same_group = [i for i in all_items if i["key"] != item["key"] and i["group"] == item["group"] and item["group"]]
+    other_packs = sorted([i for i in same_group if i["brand"] == item["brand"] and i["pairs"] != item["pairs"]],
+                         key=lambda i: i["pairs"])
+    related = [i for i in same_group if i not in other_packs][:4]
+    if len(related) < 4:  # mit Produkten derselben Marke auffüllen
+        related += [i for i in all_items if i["key"] != item["key"] and i["brand"] == item["brand"]
+                    and i not in related and i not in other_packs][:4 - len(related)]
     packs = packs_for(sh, item["main"])
     pre = {"farbe": request.query_params.get("farbe", ""), "groesse": request.query_params.get("groesse", "")}
     return render(request, sh, "product.html", item=item, jsonld=jsonld, title=item["seo_title"]
                   if sh.name.lower() in item["seo_title"].lower() else f"{item['seo_title']} – {sh.name}",
-                  description=(item["seo_description"] or jsonld["description"])[:160], packs=packs, pre=pre)
+                  description=(item["seo_description"] or jsonld["description"])[:160], packs=packs, pre=pre,
+                  crumbs=crumbs, jsonld_bc=jsonld_bc, other_packs=other_packs, related=related, host_base=host_base)
 
 
 @router.get("/shop/{key}/products/{handle}")
@@ -599,9 +651,20 @@ def mark_paid(order_id: int) -> bool:
             return False
         o.status, o.channel_status = "neu", f"bezahlt ({o.payment_method})"
         method = o.payment_method
+        from .rules import apply_rules
+        o_full = s.scalar(select(Order).options(selectinload(Order.items)).where(Order.id == order_id))
+        todo = apply_rules(s, o_full, sh_company_key(o.account_key))
         s.commit()
     _confirmation_mail(order_id, payment_received=(method == "vorkasse"))
+    if todo["rechnung"] or todo["mails"]:
+        from .sync import run_followups
+        run_followups(_cfg, [(o, todo)])
     return True
+
+
+def sh_company_key(shop_key: str) -> str:
+    sh = next((x for x in _cfg.shops if x.key == shop_key), None)
+    return sh.company if sh else ""
 
 
 @router.get("/shop/{key}/bezahlt/{tok}")

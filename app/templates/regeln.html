@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Automatik-Regeln{% endblock %}
+{% block content %}
+<h1>Automatik-Regeln</h1>
+<p class="muted">Wie in Billbee: Bei jeder neuen Bestellung prüft das ERP die Regeln von oben nach unten. Trifft eine Regel zu, werden ihre Aktionen ausgeführt – z. B. DHL-Konto wählen, Merkmal setzen oder Rechnung erstellen.</p>
+{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
+<div class="card">
+  <table>
+    <tr><th>Reihenfolge</th><th>Regel</th><th>Wenn …</th><th>Dann …</th><th class="num">Treffer</th><th></th></tr>
+    {% for r in rules %}
+    <tr class="{{ '' if r.active else 'muted' }}">
+      <td>{{ r.position }}</td>
+      <td><strong>{{ r.name }}</strong>{% if not r.active %} <span class="badge">aus</span>{% endif %}{% if r.stop %} <span class="badge">Stopp</span>{% endif %}
+        {% if r.company_key %}<br><span class="muted">nur {{ r.company_key }}</span>{% endif %}</td>
+      <td>{% for c in r.conditions %}{{ fields.get(c.field, (c.field,))[0] }} {{ ops.get(c.op, c.op) }} „{{ c.value }}“{% if not loop.last %}<br>{{ 'und' if r.match_all else 'oder' }} {% endif %}{% else %}<span class="muted">immer</span>{% endfor %}</td>
+      <td>{% for a in r.actions %}{{ actions.get(a.action, a.action) }}{% if a.value %}: {{ a.value }}{% endif %}<br>{% endfor %}</td>
+      <td class="num">{{ r.hits }}</td>
+      <td><a href="/regeln?edit={{ r.id }}">Bearbeiten</a>
+        <form method="post" action="/regeln/{{ r.id }}/loeschen" style="display:inline" onsubmit="return confirm('Regel löschen?')"><button class="btn-light">Löschen</button></form></td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">Noch keine Regeln. Lege unten die erste an.</td></tr>{% endfor %}
+  </table>
+  <form method="post" action="/regeln/anwenden" style="margin-top:10px"><button class="btn-light">Regeln jetzt auf alle offenen Bestellungen anwenden</button></form>
+</div>
+
+<div class="card">
+  <h3>{{ 'Regel bearbeiten' if cur else 'Neue Regel' }}</h3>
+  <form method="post" action="/regeln/speichern" style="display:grid;gap:12px">
+    <input type="hidden" name="id" value="{{ cur.id if cur else '' }}">
+    <div class="form-grid">
+      <label>Name<input name="name" value="{{ cur.name if cur else '' }}" placeholder="z. B. Ausland → DHL International" required></label>
+      <label>Reihenfolge<input name="position" type="number" value="{{ cur.position if cur else 100 }}"></label>
+      <label>Firma<select name="company_key"><option value="">alle Firmen</option>
+        {% for c in companies %}<option value="{{ c.key }}" {{ 'selected' if cur and cur.company_key == c.key }}>{{ c.name }}</option>{% endfor %}</select></label>
+      <label>Bedingungen verknüpfen<select name="match_all"><option value="ja">alle müssen zutreffen (UND)</option>
+        <option value="nein" {{ 'selected' if cur and not cur.match_all }}>eine genügt (ODER)</option></select></label>
+    </div>
+    <strong>Wenn …</strong>
+    {% set cs = (cur.conditions if cur else []) + [{}, {}, {}] %}
+    {% for c in cs[:5] %}
+    <div class="form-grid">
+      <select name="c_field"><option value="">– Bedingung wählen –</option>
+        {% for k, v in fields.items() %}<option value="{{ k }}" {{ 'selected' if c.field == k }}>{{ v[0] }}</option>{% endfor %}</select>
+      <select name="c_op">{% for k, v in ops.items() %}<option value="{{ k }}" {{ 'selected' if c.op == k }}>{{ v }}</option>{% endfor %}</select>
+      <input name="c_value" value="{{ c.value or '' }}" placeholder="Wert, z. B. DE oder amazon oder ja">
+    </div>
+    {% endfor %}
+    <strong>Dann …</strong>
+    {% set as_ = (cur.actions if cur else []) + [{}, {}] %}
+    {% for a in as_[:4] %}
+    <div class="form-grid">
+      <select name="a_action" class="act"><option value="">– Aktion wählen –</option>
+        {% for k, v in actions.items() %}<option value="{{ k }}" {{ 'selected' if a.action == k }}>{{ v }}</option>{% endfor %}</select>
+      <input name="a_value" value="{{ a.value or '' }}" list="werte" placeholder="Wert (siehe Vorschläge)">
+    </div>
+    {% endfor %}
+    <datalist id="werte">
+      {% for d in dhl_accounts %}<option value="{{ d.key }}">DHL-Konto: {{ d.name or d.key }}</option>{% endfor %}
+      {% for k, v in dhl_products.items() %}<option value="{{ k }}">DHL-Produkt: {{ v }}</option>{% endfor %}
+      {% for k, v in statuses.items() %}<option value="{{ k }}">Status: {{ v }}</option>{% endfor %}
+      {% for k, v in mails.items() %}<option value="{{ k }}">Mail: {{ v }}</option>{% endfor %}
+      <option value="Eilig">Merkmal</option><option value="Geschenk">Merkmal</option><option value="Großkunde">Merkmal</option>
+    </datalist>
+    <div class="form-grid">
+      <label class="check"><input type="checkbox" name="active" value="ja" {{ 'checked' if not cur or cur.active }}> Regel aktiv</label>
+      <label class="check"><input type="checkbox" name="stop" value="ja" {{ 'checked' if cur and cur.stop }}> Danach keine weiteren Regeln prüfen</label>
+    </div>
+    <div><button>Speichern</button>{% if cur %} <a href="/regeln">Abbrechen</a>{% endif %}</div>
+  </form>
+</div>
+<div class="card muted">
+  <strong>Beispiele</strong><br>
+  • Lieferland ist nicht „DE“ → DHL-Produkt setzen: V53WPAK<br>
+  • Verkaufskanal ist „amazon“ und Prime-Bestellung ist „ja“ → Merkmal hinzufügen: Prime – heute raus<br>
+  • Bestellsumme größer als „150“ → Status setzen: zurueckgestellt (vor dem Versand prüfen)<br>
+  • Konto ist „shop“ → Rechnung sofort erstellen
+</div>
+{% endblock %}

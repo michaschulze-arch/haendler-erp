@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Bestellungen{% endblock %}
 {% block content %}
-{% set sel = f.status in ("neu", "label_erstellt", "versendet") %}
+{% set sel = f.status in ("neu", "label_erstellt", "versendet", "zurueckgestellt", "fehler", "") %}
 <h1>Bestellungen</h1>
+{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
 <div class="pills">
-  {% for key, label in [("neu","Offen"),("label_erstellt","Label erstellt"),("versendet","Versendet"),("fehler","Mit Fehler"),("fba","Versand durch Amazon"),("laden","Im Laden"),("storniert","Storniert"),("","Alle")] %}
+  {% for key, label in [("neu","Offen"),("zurueckgestellt","Zurückgestellt"),("label_erstellt","Label erstellt"),("versendet","Versendet"),("fehler","Mit Fehler"),("fba","Versand durch Amazon"),("laden","Im Laden"),("storniert","Storniert"),("","Alle")] %}
     <a href="?status={{ key }}&company={{ f.company }}&channel={{ f.channel }}" class="{{ 'on' if f.status == key }}">
       {{ label }}{% if key and key != "fehler" %}<span class="c">{{ counts.get(key, 0) }}</span>{% elif key == "fehler" %}<span class="c">{{ counts.get("fehler", 0) }}</span>{% endif %}</a>
   {% endfor %}
@@ -18,12 +19,14 @@
   <select name="channel" onchange="this.form.submit()"><option value="">Alle Kanäle</option>
     {% for ch in channels %}<option value="{{ ch }}" {{ 'selected' if f.channel == ch }}>{{ ch|capitalize }}</option>{% endfor %}
   </select>
+  {% if all_tags %}<select name="merkmal" onchange="this.form.submit()"><option value="">Alle Merkmale</option>
+    {% for t in all_tags %}<option {{ 'selected' if f.merkmal == t }}>{{ t }}</option>{% endfor %}</select>{% endif %}
   {% if f.konto %}<input type="hidden" name="konto" value="{{ f.konto }}"><span class="badge">Konto: {{ f.konto }} <a href="?status={{ f.status }}">✕</a></span>{% endif %}
   <button class="btn-light">Suchen</button>
   <span class="muted">{{ total }} Bestellungen</span>
 </form>
 
-<form method="post" action="/labels" id="lf">
+<form method="post" action="/stapel" id="lf">
 <div class="table-wrap">
 <table>
   <tr>{% if sel %}<th style="width:36px"><input type="checkbox" id="all" title="Alle auswählen"></th>{% endif %}
@@ -32,7 +35,8 @@
   <tr class="click" data-href="/bestellung/{{ o.id }}">
     {% if sel %}<td><input type="checkbox" name="order_ids" value="{{ o.id }}" class="sel"></td>{% endif %}
     <td>{{ o.order_date|lokal('%d.%m. %H:%M') }}</td>
-    <td><strong>{{ o.external_id }}</strong>{% if o.is_prime %} <span class="badge b-fba">Prime</span>{% endif %}<br>
+    <td><strong>{{ o.external_id }}</strong>{% if o.is_prime %} <span class="badge b-fba">Prime</span>{% endif %}
+        {% for t in (o.tags or '').split(',') if t.strip() %} <span class="badge">{{ t.strip() }}</span>{% endfor %}<br>
         <span class="muted">{{ o.channel|capitalize }} · {{ o.company.name }}</span></td>
     <td>{{ o.ship_name }}<br><span class="muted">{{ o.ship_zip }} {{ o.ship_city }}{% if o.ship_country != "DE" %} · {{ o.ship_country }}{% endif %}</span></td>
     <td class="hide-m">{% for i in o.items %}{{ i.quantity }}× {{ i.sku or i.title[:40] }}<br>{% endfor %}</td>
@@ -50,8 +54,20 @@
 {% if sel %}
 <div class="selbar" id="selbar">
   <span><strong id="selcount">0</strong> ausgewählt</span>
-  {% if f.status == "neu" %}<button>DHL-Labels erstellen und drucken</button>{% endif %}
+  {% if f.status == "neu" %}<button name="aktion" value="labels_pack">Labels + Packliste drucken</button>{% endif %}
+  <button name="aktion" value="pack" class="btn-light">Nur Packliste</button>
   <button formaction="/rechnungen/erstellen" class="btn-light">Rechnungen erstellen</button>
+  <select name="aktion2" id="mehr" class="btn-light" style="width:auto">
+    <option value="">Weitere Aktion …</option>
+    <option value="merkmal">Merkmal setzen</option>
+    <option value="merkmal_weg">Merkmal entfernen</option>
+    <option value="zurueckstellen">Zurückstellen</option>
+    <option value="freigeben">Wieder freigeben</option>
+    <option value="regeln">Regeln erneut anwenden</option>
+    {% for k, label in mails.items() %}<option value="mail:{{ k }}">Mail: {{ label }}</option>{% endfor %}
+  </select>
+  <input name="wert" id="wert" placeholder="Merkmal" style="display:none;width:140px">
+  <button id="mehrok" class="btn-light" style="display:none">Ausführen</button>
 </div>
 {% endif %}
 </form>
@@ -68,6 +84,10 @@
   function update() { const n = [...sels].filter(c => c.checked).length;
     if (bar) { bar.classList.toggle('show', n > 0); document.getElementById('selcount').textContent = n; } }
   sels.forEach(c => c.addEventListener('change', update));
+  const mehr = document.getElementById('mehr');
+  if (mehr) mehr.addEventListener('change', () => {
+    const v = mehr.value; document.getElementById('wert').style.display = v.startsWith('merkmal') ? '' : 'none';
+    document.getElementById('mehrok').style.display = v ? '' : 'none'; });
   const all = document.getElementById('all');
   if (all) all.addEventListener('change', () => { sels.forEach(c => c.checked = all.checked); update(); });
 </script>

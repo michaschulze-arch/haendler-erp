@@ -69,6 +69,8 @@ class Order(Base):
     invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     payment_method: Mapped[str] = mapped_column(String(30), default="")   # paypal, stripe, vorkasse ...
     payment_ref: Mapped[str] = mapped_column(String(200), default="")
+    tags: Mapped[str] = mapped_column(String(300), default="")  # Merkmale, z. B. „Eilig, Geschenk“ (Regeln)
+    note: Mapped[str] = mapped_column(Text, default="")  # interne Notiz
 
     raw: Mapped[dict] = mapped_column(JSON, default=dict)  # Originaldaten zur Sicherheit
     imported_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -117,6 +119,7 @@ class Product(Base):
     min_stock: Mapped[int] = mapped_column(Integer, default=0)  # Mindestbestand
     reorder_qty: Mapped[int] = mapped_column(Integer, default=0)  # Nachbestellmenge
     weight_g: Mapped[int] = mapped_column(Integer, default=0)  # Versandgewicht pro Stück
+    location: Mapped[str] = mapped_column(String(50), default="")  # Lagerplatz (für die Pickliste)
     content: Mapped[dict] = mapped_column(JSON, default=dict)  # Stamm-Inhalt für alle Kanäle
     # Nur Artikel mit gepflegtem Bestand werden an die Kanäle gemeldet (Schutz vor "0"-Meldungen)
     sync_stock: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -257,3 +260,56 @@ class EbayKontoloeschung(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     user_id: Mapped[str] = mapped_column(String(100), default="")
     username: Mapped[str] = mapped_column(String(100), default="")
+
+
+class Rule(Base):
+    """Automatik-Regel wie in Billbee: Wenn Bedingungen zutreffen, dann Aktionen ausführen (bei neuen Bestellungen)."""
+    __tablename__ = "rules"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    company_key: Mapped[str] = mapped_column(String(100), default="")  # leer = alle Firmen
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    position: Mapped[int] = mapped_column(Integer, default=100)
+    match_all: Mapped[bool] = mapped_column(Boolean, default=True)  # alle Bedingungen (UND) oder eine (ODER)
+    conditions: Mapped[list] = mapped_column(JSON, default=list)  # [{"field","op","value"}]
+    actions: Mapped[list] = mapped_column(JSON, default=list)  # [{"action","value"}]
+    stop: Mapped[bool] = mapped_column(Boolean, default=False)  # danach keine weiteren Regeln
+    hits: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Return(Base):
+    """Retoure: welche Artikel kamen zurück, Zustand, Erstattung."""
+    __tablename__ = "returns"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    status: Mapped[str] = mapped_column(String(30), default="angemeldet")  # angemeldet, eingegangen, erstattet, abgelehnt
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    items: Mapped[list] = mapped_column(JSON, default=list)  # [{"sku","title","qty","restock":bool}]
+    refund_amount: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
+    restocked: Mapped[bool] = mapped_column(Boolean, default=False)
+    correction_invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    order: Mapped[Order] = relationship()
+
+
+class MailTemplate(Base):
+    """Vorlage für Kunden-Mails (je Firma), mit Platzhaltern wie {name} {bestellnummer} {tracking_link}."""
+    __tablename__ = "mail_templates"
+    company_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(300), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    auto: Mapped[bool] = mapped_column(Boolean, default=False)  # automatisch beim Ereignis senden
+
+
+class MailLog(Base):
+    """Welche Mail ging wann an wen (zur Bestellung)."""
+    __tablename__ = "mail_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(Integer, index=True)
+    template: Mapped[str] = mapped_column(String(50), default="")
+    to: Mapped[str] = mapped_column(String(200), default="")
+    subject: Mapped[str] = mapped_column(String(300), default="")
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    error: Mapped[str] = mapped_column(Text, default="")

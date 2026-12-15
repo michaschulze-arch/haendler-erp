@@ -4,6 +4,7 @@ Copyright (C) 2026 – Lizenz: GNU AGPL v3 mit Zusatzbedingungen nach § 7(b),
 siehe LICENSE und ZUSATZBEDINGUNGEN.md.
 """
 import json
+from decimal import Decimal
 import logging
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -62,7 +63,7 @@ OPEN_STATUSES = ("neu", "zahlung_offen")
 IMPORT_DIR = versand.DATA_DIR / "import"
 STATUS_LABELS = {"neu": "Offen", "label_erstellt": "Label erstellt", "versendet": "Versendet",
                  "storniert": "Storniert", "fba": "Versand durch Amazon", "laden": "Im Laden verkauft",
-                 "zahlung_offen": "Zahlung offen"}
+                 "zahlung_offen": "Zahlung offen", "zurueckgestellt": "Zurückgestellt"}
 
 
 def run_sync():
@@ -208,7 +209,7 @@ def dashboard(request: Request):
 
 @app.get("/bestellungen", response_class=HTMLResponse, dependencies=[Depends(auth)])
 def orders(request: Request, company: str = "", channel: str = "", status: str = "neu",
-           q: str = "", page: int = 1, konto: str = ""):
+           q: str = "", page: int = 1, konto: str = "", merkmal: str = "", msg: str = ""):
     per_page = 100
     with SessionLocal() as s:
         stmt = select(Order).options(selectinload(Order.items), selectinload(Order.company))
@@ -222,6 +223,8 @@ def orders(request: Request, company: str = "", channel: str = "", status: str =
             stmt = stmt.where(Order.status == status)
         if konto:
             stmt = stmt.where(Order.account_key == konto)
+        if merkmal:
+            stmt = stmt.where(Order.tags.ilike(f"%{merkmal}%"))
         if q:
             like = f"%{q}%"
             stmt = stmt.where(Order.external_id.ilike(like) | Order.ship_name.ilike(like)
@@ -233,10 +236,14 @@ def orders(request: Request, company: str = "", channel: str = "", status: str =
         counts["fehler"] = s.scalar(select(func.count()).where(
             Order.status.in_(["neu", "label_erstellt"]), Order.last_error.is_not(None))) or 0
         companies = s.scalars(select(Company).order_by(Company.name)).all()
-    channels = sorted({a.channel for a in cfg.accounts})
+        all_tags = sorted({t.strip() for (tg,) in s.execute(select(Order.tags).where(Order.tags != "",
+                           Order.status.in_(["neu", "zurueckgestellt", "label_erstellt"]))).all() for t in tg.split(",") if t.strip()})
+    from .kundenmail import DEFAULTS as MAILS
+    channels = sorted({a.channel for a in cfg.accounts} | {"shop"})
     return render(request, "orders.html", orders=rows, total=total, page=page, per_page=per_page,
-                  counts=counts, companies=companies, channels=channels,
-                  f={"company": company, "channel": channel, "status": status, "q": q, "konto": konto})
+                  counts=counts, companies=companies, channels=channels, all_tags=all_tags, msg=msg,
+                  mails={k: v[0] for k, v in MAILS.items()},
+                  f={"company": company, "channel": channel, "status": status, "q": q, "konto": konto, "merkmal": merkmal})
 
 
 @app.get("/bestellung/{order_id}", response_class=HTMLResponse, dependencies=[Depends(auth)])
@@ -256,12 +263,20 @@ def order_detail(request: Request, order_id: int):
             o2 = s.scalar(select(Order).options(selectinload(Order.items)).where(Order.id == order_id))
             weight = versand.order_weight(s, o2, default_dhl)
         product = default_dhl.product_domestic if o.ship_country == "DE" else default_dhl.product_international
+    from . import kundenmail
+    from .models import Return
     with SessionLocal() as s:
         invoices = s.scalars(select(Invoice).where(Invoice.order_id == order_id)
                              .order_by(Invoice.id)).all()
+        mail_log = kundenmail.log_for(s, order_id)
+        returns = s.scalars(select(Return).where(Return.order_id == order_id)).all()
+    if o.dhl_account:  # Vorgabe aus einer Automatik-Regel
+        default_dhl = next((d for d in cfg.dhl_accounts if d.key == o.dhl_account), default_dhl)
+    product = o.dhl_product or product
     return render(request, "order.html", o=o, account=account, dhl_accounts=dhl_accounts,
                   default_dhl=default_dhl, weight=weight, product=product, products=PRODUCTS,
-                  invoices=invoices,
+                  invoices=invoices, mail_log=mail_log, returns=returns, msg=request.query_params.get("msg", ""),
+                  mails={k: v[0] for k, v in kundenmail.DEFAULTS.items()},
                   public_link=(f"{cfg.public_url}/sendung/{sendung.token(cfg.secret, o.id)}" if cfg.public_url else
                                f"/sendung/{sendung.token(cfg.secret, o.id)}"))
 
@@ -314,6 +329,250 @@ def labels_batch(order_ids: list[int] = Form(default=[])):
     if pdf:
         url += "&datei=" + quote(pdf.name)
     return RedirectResponse(url, 303)
+
+
+@app.post("/stapel", dependencies=[Depends(auth)])
+async def batch_action(request: Request):
+    """Stapelverarbeitung wie in Billbee: markierte Bestellungen auf einmal bearbeiten."""
+    from . import kundenmail, packliste
+    f = await request.form()
+    ids = [int(x) for x in f.getlist("order_ids") if str(x).isdigit()]
+    action, value = (f.get("aktion") or f.get("aktion2") or ""), (f.get("wert") or "").strip()
+    back = request.headers.get("referer", "/bestellungen")
+    if not ids:
+        return RedirectResponse(back, 303)
+    msgs = []
+    if action in ("labels_pack", "pack"):
+        parts, errors, n = [], [], 0
+        with SessionLocal() as s:
+            pick = packliste.build(s, ids)
+        versand.BATCH_DIR.mkdir(parents=True, exist_ok=True)
+        pick_path = versand.BATCH_DIR / f"packliste-{datetime.now():%Y%m%d-%H%M%S-%f}.pdf"
+        pick_path.write_bytes(pick)
+        parts.append(pick_path)
+        if action == "labels_pack":
+            label_pdf, errors = versand.create_labels_batch(cfg, ids)
+            n = len(ids) - len(errors)
+            if label_pdf:
+                parts.append(label_pdf)
+        out = versand.merge_pdfs(parts, "druck")
+        return RedirectResponse(f"/druck?anzahl={n}&datei=" + quote(out.name), 303)
+    with SessionLocal() as s:
+        orders = s.scalars(select(Order).options(selectinload(Order.items), selectinload(Order.company))
+                           .where(Order.id.in_(ids))).all()
+        for o in orders:
+            if action == "merkmal" and value:
+                tags = [t.strip() for t in (o.tags or "").split(",") if t.strip()]
+                if value not in tags:
+                    o.tags = ", ".join(tags + [value])[:300]
+            elif action == "merkmal_weg" and value:
+                o.tags = ", ".join(t.strip() for t in (o.tags or "").split(",") if t.strip() and t.strip() != value)
+            elif action == "zurueckstellen" and o.status == "neu":
+                o.status = "zurueckgestellt"
+            elif action == "freigeben" and o.status == "zurueckgestellt":
+                o.status = "neu"
+            elif action == "regeln" and o.status == "neu":
+                from .rules import apply_rules
+                apply_rules(s, o, o.company.key)
+        s.commit()
+        if action.startswith("mail:"):
+            for o in orders:
+                msgs.append(kundenmail.send(cfg, s, o, action[5:]))
+    msg = {"merkmal": f"Merkmal „{value}“ gesetzt", "merkmal_weg": f"Merkmal „{value}“ entfernt",
+           "zurueckstellen": "Zurückgestellt", "freigeben": "Freigegeben", "regeln": "Regeln angewendet"}.get(action, "")
+    msg = msg or " | ".join(m for m in msgs if m)[:1500] or "Erledigt"
+    sep = "&" if "?" in back else "?"
+    return RedirectResponse(f"{back.split('&msg=')[0]}{sep}msg=" + quote(msg), 303)
+
+
+@app.get("/regeln", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def rules_page(request: Request, edit: int = 0, msg: str = ""):
+    from . import rules as R
+    from .kundenmail import DEFAULTS as MAILS
+    from .models import Rule
+    from .shipping.dhl import PRODUCTS as DHLP
+    with SessionLocal() as s:
+        rows = s.scalars(select(Rule).order_by(Rule.position, Rule.id)).all()
+        cur = s.get(Rule, edit) if edit else None
+    return render(request, "regeln.html", rules=rows, cur=cur, msg=msg, fields=R.FIELDS, ops=R.OPS, actions=R.ACTIONS,
+                  statuses=R.STATUSES, dhl_accounts=cfg.dhl_accounts, dhl_products=DHLP, companies=cfg.companies,
+                  mails={k: v[0] for k, v in MAILS.items()})
+
+
+@app.post("/regeln/speichern", dependencies=[Depends(auth)])
+async def rules_save(request: Request):
+    from .models import Rule
+    f = await request.form()
+    conds = [{"field": fl, "op": op, "value": (v or "").strip()[:300]}
+             for fl, op, v in zip(f.getlist("c_field"), f.getlist("c_op"), f.getlist("c_value")) if fl]
+    acts = [{"action": ac, "value": (v or "").strip()[:300]}
+            for ac, v in zip(f.getlist("a_action"), f.getlist("a_value")) if ac]
+    with SessionLocal() as s:
+        r = s.get(Rule, int(f.get("id") or 0)) or Rule()
+        r.name = (f.get("name") or "Neue Regel").strip()[:200]
+        r.company_key = f.get("company_key", "")
+        r.active, r.stop, r.match_all = f.get("active") == "ja", f.get("stop") == "ja", f.get("match_all") != "nein"
+        try:
+            r.position = int(f.get("position") or 100)
+        except ValueError:
+            r.position = 100
+        r.conditions, r.actions = conds, acts
+        s.add(r)
+        s.commit()
+    return RedirectResponse("/regeln?msg=" + quote("Regel gespeichert"), 303)
+
+
+@app.post("/regeln/{rule_id}/loeschen", dependencies=[Depends(auth)])
+def rules_delete(rule_id: int):
+    from .models import Rule
+    with SessionLocal() as s:
+        r = s.get(Rule, rule_id)
+        if r:
+            s.delete(r)
+            s.commit()
+    return RedirectResponse("/regeln?msg=" + quote("Regel gelöscht"), 303)
+
+
+@app.post("/regeln/anwenden", dependencies=[Depends(auth)])
+def rules_apply_open():
+    from .rules import apply_rules
+    with SessionLocal() as s:
+        orders = s.scalars(select(Order).options(selectinload(Order.items), selectinload(Order.company))
+                           .where(Order.status == "neu")).all()
+        for o in orders:
+            apply_rules(s, o, o.company.key)
+        s.commit()
+    return RedirectResponse("/regeln?msg=" + quote(f"Regeln auf {len(orders)} offene Bestellungen angewendet"), 303)
+
+
+RETURN_REASONS = ["Passt nicht (Größe)", "Gefällt nicht", "Falscher Artikel geliefert", "Beschädigt / Mangel",
+                  "Zu spät geliefert", "Doppelt bestellt", "Ohne Angabe"]
+RETURN_LABELS = {"angemeldet": "Angemeldet", "eingegangen": "Eingegangen", "erstattet": "Erstattet", "abgelehnt": "Abgelehnt"}
+
+
+@app.get("/retouren", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def returns_page(request: Request, status: str = "", msg: str = ""):
+    from .models import Return
+    with SessionLocal() as s:
+        stmt = select(Return).options(selectinload(Return.order)).order_by(Return.created_at.desc())
+        if status:
+            stmt = stmt.where(Return.status == status)
+        rows = s.scalars(stmt.limit(300)).all()
+        counts = dict(s.execute(select(Return.status, func.count()).group_by(Return.status)).all())
+    return render(request, "retouren.html", returns=rows, status=status, counts=counts, labels=RETURN_LABELS, msg=msg)
+
+
+@app.get("/retoure/neu", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def return_new(request: Request, order_id: int):
+    with SessionLocal() as s:
+        o = s.scalar(select(Order).options(selectinload(Order.items), selectinload(Order.company)).where(Order.id == order_id))
+        if not o:
+            raise HTTPException(404)
+    return render(request, "retoure.html", r=None, o=o, reasons=RETURN_REASONS, labels=RETURN_LABELS)
+
+
+@app.post("/retoure/anlegen", dependencies=[Depends(auth)])
+async def return_create(request: Request):
+    from .models import Return
+    f = await request.form()
+    oid = int(f.get("order_id") or 0)
+    with SessionLocal() as s:
+        o = s.scalar(select(Order).options(selectinload(Order.items)).where(Order.id == oid))
+        if not o:
+            raise HTTPException(404)
+        items = []
+        for it in o.items:
+            try:
+                q = max(0, min(int(f.get(f"qty_{it.id}") or 0), int(it.quantity)))
+            except ValueError:
+                q = 0
+            if q:
+                items.append({"sku": it.sku, "title": it.title[:200], "qty": q, "restock": f.get(f"restock_{it.id}") == "ja",
+                              "unit": str(it.unit_price)})
+        if not items:
+            return RedirectResponse(f"/retoure/neu?order_id={oid}", 303)
+        r = Return(order_id=oid, reason=(f.get("reason") or "")[:200], note=(f.get("note") or "")[:2000], items=items,
+                   refund_amount=sum(Decimal(i["unit"]) * i["qty"] for i in items))
+        s.add(r)
+        s.commit()
+        rid = r.id
+    return RedirectResponse(f"/retoure/{rid}", 303)
+
+
+@app.get("/retoure/{rid}", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def return_detail(request: Request, rid: int, msg: str = ""):
+    from .models import Invoice, Return
+    with SessionLocal() as s:
+        r = s.get(Return, rid)
+        if not r:
+            raise HTTPException(404)
+        o = s.scalar(select(Order).options(selectinload(Order.items), selectinload(Order.company)).where(Order.id == r.order_id))
+        corr = s.get(Invoice, r.correction_invoice_id) if r.correction_invoice_id else None
+    return render(request, "retoure.html", r=r, o=o, reasons=RETURN_REASONS, labels=RETURN_LABELS, msg=msg, corr=corr)
+
+
+@app.post("/retoure/{rid}/eingang", dependencies=[Depends(auth)])
+def return_received(rid: int):
+    """Ware ist da: Status setzen, ausgewählte Artikel wieder ins Lager, Mail an den Kunden (falls Vorlage automatisch)."""
+    from . import kundenmail
+    from .models import Return
+    with SessionLocal() as s:
+        r = s.get(Return, rid)
+        o = s.scalar(select(Order).options(selectinload(Order.company)).where(Order.id == r.order_id))
+        if r.status == "angemeldet":
+            r.status = "eingegangen"
+            if not r.restocked:
+                for it in r.items:
+                    if it.get("restock") and it.get("sku"):
+                        p = s.scalar(select(Product).where(Product.company_id == o.company_id, Product.sku == it["sku"]))
+                        if p:
+                            p.stock += int(it["qty"])
+                r.restocked = True
+            s.commit()
+            m = kundenmail.send(cfg, s, o, "retoure_eingang", only_auto=True)
+        else:
+            m = "Bereits gebucht"
+    return RedirectResponse(f"/retoure/{rid}?msg=" + quote("Eingang gebucht. " + (m or "")), 303)
+
+
+@app.post("/retoure/{rid}/erstatten", dependencies=[Depends(auth)])
+async def return_refund(request: Request, rid: int):
+    """Erstattung festhalten, Gutschrift (Rechnungskorrektur nur für die Retoure-Artikel) und Kunden-Mail."""
+    from . import kundenmail
+    from .models import Return
+    f = await request.form()
+    with SessionLocal() as s:
+        r = s.get(Return, rid)
+        o = s.scalar(select(Order).options(selectinload(Order.company)).where(Order.id == r.order_id))
+        try:
+            amount = Decimal((f.get("amount") or str(r.refund_amount)).replace(",", "."))
+        except Exception:  # noqa: BLE001
+            amount = Decimal(str(r.refund_amount))
+        r.refund_amount, r.status = amount, "erstattet"
+        msgs = []
+        if f.get("gutschrift") == "ja" and o.invoice_id and not r.correction_invoice_id:
+            try:
+                corr = rechnung.create_correction(cfg, s, o.invoice_id, {i["sku"]: i["qty"] for i in r.items if i.get("sku")},
+                                                  shipping=f.get("versand") == "ja")
+                r.correction_invoice_id = corr.id
+                msgs.append(f"Gutschrift {corr.number} erstellt")
+            except Exception as e:  # noqa: BLE001
+                msgs.append(f"Gutschrift nicht erstellt: {e}")
+        s.commit()
+        betrag = f"{amount:.2f} €".replace(".", ",")
+        msgs.append(kundenmail.send(cfg, s, o, "erstattung", {"betrag": betrag}, only_auto=True) or "")
+    note = "Bitte die Erstattung beim Marktplatz bzw. Zahlungsanbieter auslösen – das ERP zahlt kein Geld aus."
+    return RedirectResponse(f"/retoure/{rid}?msg=" + quote(" · ".join(m for m in msgs if m) + " " + note), 303)
+
+
+@app.post("/retoure/{rid}/ablehnen", dependencies=[Depends(auth)])
+def return_reject(rid: int):
+    from .models import Return
+    with SessionLocal() as s:
+        r = s.get(Return, rid)
+        r.status = "abgelehnt"
+        s.commit()
+    return RedirectResponse(f"/retoure/{rid}", 303)
 
 
 @app.get("/druck", response_class=HTMLResponse, dependencies=[Depends(auth)])
@@ -997,6 +1256,27 @@ async def shop_visibility(request: Request, key: str):
     return RedirectResponse(f"/shops?shop={key}&msg=" + quote("Artikel gespeichert"), 303)
 
 
+@app.post("/bestellung/{order_id}/notiz", dependencies=[Depends(auth)])
+async def order_note(request: Request, order_id: int):
+    f = await request.form()
+    with SessionLocal() as s:
+        o = s.get(Order, order_id)
+        o.tags = ", ".join(t.strip() for t in (f.get("tags") or "").split(",") if t.strip())[:300]
+        o.note = (f.get("note") or "")[:5000]
+        s.commit()
+    return RedirectResponse(f"/bestellung/{order_id}?msg=" + quote("Gespeichert"), 303)
+
+
+@app.post("/bestellung/{order_id}/mail", dependencies=[Depends(auth)])
+async def order_mail(request: Request, order_id: int):
+    from . import kundenmail
+    f = await request.form()
+    with SessionLocal() as s:
+        o = s.scalar(select(Order).options(selectinload(Order.company)).where(Order.id == order_id))
+        msg = kundenmail.send(cfg, s, o, f.get("vorlage", ""))
+    return RedirectResponse(f"/bestellung/{order_id}?msg=" + quote(msg), 303)
+
+
 @app.post("/bestellung/{order_id}/bezahlt", dependencies=[Depends(auth)])
 def order_mark_paid(order_id: int):
     laden.mark_paid(order_id)
@@ -1071,6 +1351,12 @@ def settings_page(request: Request, tab: str = "kanaele", msg: str = ""):
     with SessionLocal() as s:
         ebay_del_count = s.scalar(select(func.count()).select_from(EbayKontoloeschung)) or 0
     ebay_del = {"ready": all(ebay_loeschung.env()), "endpoint": ebay_loeschung.env()[1]}
+    mail_tpls = {}
+    if tab == "mails":
+        from . import kundenmail
+        with SessionLocal() as s:
+            for c in cfg.companies:
+                mail_tpls[c.key] = [(k, v[0], kundenmail.template(s, c.key, k)) for k, v in kundenmail.DEFAULTS.items()]
     seo_pages = {}
     if tab == "shop":
         from . import shop as laden
@@ -1090,7 +1376,7 @@ def settings_page(request: Request, tab: str = "kanaele", msg: str = ""):
                                  "text": pg.body if pg else ""})
                 seo_pages[sh.key] = rows
     return render(request, "einstellungen.html", tab=tab, msg=msg, channels=channels, accounts=accounts,
-                  seo_pages=seo_pages,
+                  seo_pages=seo_pages, mail_tpls=mail_tpls,
                   ebay_del=ebay_del, ebay_del_count=ebay_del_count,
                   states=_sync_states(), companies=cfg.companies, dhl=cfg.dhl_accounts, shops=cfg.shops,
                   firma=firma, clean=einst.clean, products=PRODUCTS, product_keys=PRODUCT_KEYS,
@@ -1245,6 +1531,22 @@ async def shop_settings_save(request: Request):
         einst.put(cfg, s, f"shop:{key}", {**(einst.get(cfg, s, f"shop:{key}") or {}), **data})
         einst.apply(cfg, s)
     return RedirectResponse("/einstellungen?tab=shop&msg=" + quote("Gespeichert"), 303)
+
+
+@app.post("/einstellungen/mailvorlage", dependencies=[Depends(auth)])
+async def mail_template_save(request: Request):
+    from . import kundenmail
+    from .models import MailTemplate
+    f = await request.form()
+    key, company = f.get("key", ""), f.get("company", "")
+    if key not in kundenmail.DEFAULTS or not any(c.key == company for c in cfg.companies):
+        raise HTTPException(404)
+    with SessionLocal() as s:
+        t = s.get(MailTemplate, (company, key)) or MailTemplate(company_key=company, key=key)
+        t.subject, t.body, t.auto = (f.get("subject") or "")[:300], f.get("body") or "", f.get("auto") == "ja"
+        s.merge(t)
+        s.commit()
+    return RedirectResponse("/einstellungen?tab=mails&msg=" + quote("Vorlage gespeichert"), 303)
 
 
 @app.post("/einstellungen/kategorietext", dependencies=[Depends(auth)])

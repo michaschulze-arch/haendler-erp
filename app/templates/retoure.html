@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Retoure{% endblock %}
+{% block content %}
+<p><a href="/retouren">« Alle Retouren</a> · <a href="/bestellung/{{ o.id }}">Bestellung {{ o.external_id }}</a></p>
+{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
+{% if not r %}
+<h1>Retoure anlegen – {{ o.external_id }}</h1>
+<form method="post" action="/retoure/anlegen" class="card" style="display:grid;gap:12px">
+  <input type="hidden" name="order_id" value="{{ o.id }}">
+  <table>
+    <tr><th>Artikel</th><th>Bestellt</th><th>Zurück</th><th>Wieder ins Lager</th></tr>
+    {% for it in o.items %}
+    <tr><td>{{ it.sku }}<br><span class="muted">{{ it.title[:80] }}</span></td><td>{{ it.quantity }}</td>
+      <td><input type="number" name="qty_{{ it.id }}" value="{{ it.quantity }}" min="0" max="{{ it.quantity }}" style="width:80px"></td>
+      <td><label class="check"><input type="checkbox" name="restock_{{ it.id }}" value="ja" checked> ja, verkaufsfähig</label></td></tr>
+    {% endfor %}
+  </table>
+  <div class="form-grid">
+    <label>Grund<select name="reason">{% for x in reasons %}<option>{{ x }}</option>{% endfor %}</select></label>
+    <label>Notiz<input name="note" placeholder="optional"></label>
+  </div>
+  <div><button>Retoure anlegen</button></div>
+</form>
+{% else %}
+<h1>Retoure {{ o.external_id }} <span class="badge">{{ labels.get(r.status, r.status) }}</span></h1>
+<div class="grid">
+  <div class="card">
+    <strong>Artikel</strong>
+    <table>{% for i in r.items %}<tr><td>{{ i.qty }}×</td><td>{{ i.sku }}<br><span class="muted">{{ i.title[:80] }}</span></td>
+      <td>{{ 'zurück ins Lager' if i.restock else 'nicht verkaufsfähig' }}</td></tr>{% endfor %}</table>
+    <p>Grund: {{ r.reason }}{% if r.note %}<br>Notiz: {{ r.note }}{% endif %}</p>
+    <p>Kunde: {{ o.ship_name }} · {{ o.buyer_email or 'keine E-Mail' }}</p>
+  </div>
+  <div class="card">
+    {% if r.status == "angemeldet" %}
+    <form method="post" action="/retoure/{{ r.id }}/eingang"><button>Ware ist eingegangen – buchen</button></form>
+    <p class="muted">Bucht die Artikel mit „zurück ins Lager“ wieder in den Bestand.</p>
+    {% endif %}
+    {% if r.status in ("angemeldet", "eingegangen") %}
+    <form method="post" action="/retoure/{{ r.id }}/erstatten" style="display:grid;gap:8px;margin-top:12px">
+      <label>Erstattungsbetrag in €<input name="amount" value="{{ '%.2f'|format(r.refund_amount) }}"></label>
+      {% if o.invoice_id %}
+      <label class="check"><input type="checkbox" name="gutschrift" value="ja" checked> Gutschrift (Rechnungskorrektur) für diese Artikel erstellen</label>
+      <label class="check"><input type="checkbox" name="versand" value="ja"> Versandkosten mit gutschreiben</label>
+      {% else %}<span class="muted">Zu dieser Bestellung gibt es keine Rechnung im ERP – keine Gutschrift nötig.</span>{% endif %}
+      <button>Erstattung festhalten</button>
+      <span class="muted">Das Geld selbst zahlst du beim Marktplatz bzw. bei PayPal/Stripe zurück.</span>
+    </form>
+    <form method="post" action="/retoure/{{ r.id }}/ablehnen" style="margin-top:10px" onsubmit="return confirm('Retoure ablehnen?')"><button class="btn-light">Ablehnen</button></form>
+    {% endif %}
+    {% if corr %}<p>Gutschrift: <a href="/rechnung/{{ corr.id }}.pdf" target="_blank">{{ corr.number }}</a> ({{ '%.2f'|format(corr.gross) }} €)</p>{% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

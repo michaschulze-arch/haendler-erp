@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Retouren{% endblock %}
+{% block content %}
+<h1>Retouren</h1>
+{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
+<p class="muted">Eine Retoure legst du in der Bestellung an („Retoure anlegen“). Beim Eingang kommen die Artikel wieder ins Lager, bei der Erstattung erstellt das ERP auf Wunsch die Gutschrift.</p>
+<div class="pills">
+  {% for key, label in [("", "Alle")] + labels.items()|list %}
+  <a href="?status={{ key }}" class="{{ 'on' if status == key }}">{{ label }}{% if key %}<span class="c">{{ counts.get(key, 0) }}</span>{% endif %}</a>
+  {% endfor %}
+</div>
+<div class="table-wrap"><table>
+  <tr><th>Datum</th><th>Bestellung</th><th>Kunde</th><th>Artikel</th><th>Grund</th><th class="num">Erstattung</th><th>Status</th></tr>
+  {% for r in returns %}
+  <tr class="click" onclick="location='/retoure/{{ r.id }}'">
+    <td>{{ r.created_at|lokal('%d.%m.%Y') }}</td><td><strong>{{ r.order.external_id }}</strong><br><span class="muted">{{ r.order.channel }}</span></td>
+    <td>{{ r.order.ship_name }}</td>
+    <td>{% for i in r.items %}{{ i.qty }}× {{ i.sku or i.title[:30] }}<br>{% endfor %}</td>
+    <td>{{ r.reason }}</td><td class="num">{{ '%.2f'|format(r.refund_amount) }} €</td>
+    <td><span class="badge">{{ labels.get(r.status, r.status) }}</span></td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="muted" style="padding:30px;text-align:center">Keine Retouren.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

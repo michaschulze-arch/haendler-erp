@@ -4,7 +4,7 @@
 <h1>Einstellungen</h1>
 {% if msg %}<div class="msg {{ 'err' if msg.startswith('Fehler') else 'ok' }}">{{ msg }}</div>{% endif %}
 <div class="pills">
-  {% for k, t in [("kanaele","Verkaufskanäle"),("dhl","DHL"),("firma","Firmendaten"),("zahlung","Zahlungsarten im Shop"),("shop","Shop & Google")] %}
+  {% for k, t in [("kanaele","Verkaufskanäle"),("dhl","DHL"),("firma","Firmendaten"),("zahlung","Zahlungsarten im Shop"),("shop","Shop & Google"),("mails","Kunden-Mails")] %}
   <a href="?tab={{ k }}" class="{{ 'on' if tab == k }}">{{ t }}</a>{% endfor %}
 </div>
 
@@ -180,5 +180,23 @@
   </form>
 </div>
 {% else %}<div class="card muted">Noch kein eigener Shop eingerichtet.</div>{% endfor %}
+{% elif tab == "mails" %}
+<div class="card muted">Platzhalter: {name} {bestellnummer} {tracking} {tracking_link} {betrag} {firma} {datum}.
+  „Automatisch“ heißt: wird beim Ereignis von selbst gesendet (z. B. Retoure eingegangen). Amazon- und OTTO-Kunden
+  bekommen keine direkten Mails – dort nur über das Nachrichtensystem des Marktplatzes.</div>
+{% for c in companies %}
+<div class="card"><h3>{{ c.name }}</h3>
+  {% for key, label, t in mail_tpls.get(c.key, []) %}
+  <details style="border-top:1px solid #eee;padding:8px 0"><summary><strong>{{ label }}</strong>{% if t.auto %} <span class="badge b-versendet">automatisch</span>{% endif %}</summary>
+    <form method="post" action="/einstellungen/mailvorlage" style="display:grid;gap:8px;margin-top:8px">
+      <input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="company" value="{{ c.key }}">
+      <label>Betreff<input name="subject" value="{{ t.subject }}"></label>
+      <label>Text<textarea name="body" rows="8">{{ t.body }}</textarea></label>
+      <label class="check"><input type="checkbox" name="auto" value="ja" {{ 'checked' if t.auto }}> automatisch senden</label>
+      <div><button>Speichern</button></div>
+    </form></details>
+  {% endfor %}
+</div>
+{% endfor %}
 {% endif %}
 {% endblock %}

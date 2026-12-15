@@ -52,6 +52,8 @@ def create_label(cfg: Config, order_id: int, dhl_key: str | None = None,
         o = s.scalar(select(Order).options(selectinload(Order.items)).where(Order.id == order_id))
         if o.status != "neu":
             raise DhlError(f"{o.external_id}: Status ist „{o.status}“, Label nur für offene Bestellungen")
+        dhl_key = dhl_key or o.dhl_account
+        product = product or o.dhl_product
         dhl = next((d for d in cfg.dhl_accounts if d.key == dhl_key), None) if dhl_key \
             else dhl_for_account(cfg, o.account_key)
         if not dhl:
@@ -122,11 +124,11 @@ def create_labels_batch(cfg: Config, order_ids: list[int]) -> tuple[Path | None,
     return merge_pdfs(paths), errors
 
 
-def merge_pdfs(paths: list[Path]) -> Path | None:
+def merge_pdfs(paths: list[Path], prefix: str = "labels") -> Path | None:
     if not paths:
         return None
     BATCH_DIR.mkdir(parents=True, exist_ok=True)
-    out = BATCH_DIR / f"labels-{datetime.now():%Y%m%d-%H%M%S}.pdf"
+    out = BATCH_DIR / f"{prefix}-{datetime.now():%Y%m%d-%H%M%S-%f}.pdf"
     w = PdfWriter()
     for p in paths:
         w.append(str(p))

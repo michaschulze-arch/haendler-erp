@@ -26,7 +26,7 @@ def ensure_companies(cfg: Config):
         s.commit()
 
 
-def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder) -> bool:
+def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder, pending: list | None = None) -> bool:
     """Speichert eine Bestellung. Gibt True zurück, wenn sie neu war."""
     o = s.scalar(select(Order).where(Order.account_key == account_key,
                                      Order.external_id == n.external_id))
@@ -66,7 +66,28 @@ def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder) -> b
                                                              Product.sku == it.sku)):
                 s.add(Product(company_id=company.id, sku=it.sku, name=it.title))
                 s.flush()
+    if is_new and o.status == "neu":  # Automatik-Regeln nur für neue, offene Bestellungen
+        from .rules import apply_rules
+        s.flush()
+        todo = apply_rules(s, o, company.key)
+        if pending is not None and (todo["rechnung"] or todo["mails"]):
+            pending.append((o, todo))
     return is_new
+
+
+def run_followups(cfg: Config, pending: list) -> None:
+    """Folgeaufgaben der Regeln nach dem Speichern: Rechnungen erstellen, Mails senden."""
+    from . import invoicing, kundenmail
+    for o, todo in pending:
+        with SessionLocal() as s:
+            order = s.get(Order, o.id)
+            if todo["rechnung"] and not order.invoice_id:
+                try:
+                    invoicing.create_invoice(cfg, s, order.id)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Regel-Rechnung %s: %s", order.external_id, e)
+            for key in todo["mails"]:
+                kundenmail.send(cfg, s, order, key)
 
 
 def sync_account(cfg: Config, account_key: str) -> str:
@@ -81,9 +102,11 @@ def sync_account(cfg: Config, account_key: str) -> str:
             else started - timedelta(days=cfg.initial_days)
         try:
             orders = get_connector(acc.channel, acc.credentials).fetch_orders(since)
-            new = sum(_upsert(s, company, acc.key, acc.channel, n) for n in orders)
+            pending: list = []
+            new = sum(_upsert(s, company, acc.key, acc.channel, n, pending) for n in orders)
             state.last_sync, state.last_error, state.last_count = started, None, len(orders)
             s.commit()
+            run_followups(cfg, pending)
             msg = f"{acc.key}: {len(orders)} abgerufen, {new} neu"
         except Exception as e:  # ein Konto mit Fehler darf die anderen nicht stoppen
             s.rollback()

@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
 <p><a href="/bestellungen">« Zurück zu den Bestellungen</a></p>
-<h1>{{ o.external_id }} <span class="badge b-{{ o.status }}">{{ status_labels.get(o.status, o.status) }}</span></h1>
+<h1>{{ o.external_id }} <span class="badge b-{{ o.status }}">{{ status_labels.get(o.status, o.status) }}</span>
+  {% for t in (o.tags or '').split(',') if t.strip() %} <span class="badge">{{ t.strip() }}</span>{% endfor %}</h1>
+{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
 <div class="grid">
   <div class="card">
     <strong>Bestellung</strong><br>
@@ -79,6 +81,31 @@
       <button>Speichern</button>
     </form>
     <p class="muted">Nur für Sonderfälle, z. B. wenn außerhalb versendet wurde.</p>
+  </div>
+</div>
+<div class="grid">
+  <div class="card">
+    <strong>Merkmale & Notiz</strong>
+    <form method="post" action="/bestellung/{{ o.id }}/notiz" style="display:grid;gap:8px;margin-top:8px">
+      <input name="tags" value="{{ o.tags }}" placeholder="Merkmale, mit Komma getrennt">
+      <textarea name="note" rows="3" placeholder="Interne Notiz (steht auch auf dem Packzettel)">{{ o.note }}</textarea>
+      <div><button class="btn-light">Speichern</button></div>
+    </form>
+  </div>
+  <div class="card">
+    <strong>Kunden-Mail</strong>
+    <form method="post" action="/bestellung/{{ o.id }}/mail" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      <select name="vorlage">{% for k, v in mails.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+      <button class="btn-light">Senden</button>
+    </form>
+    <p class="muted">An {{ o.buyer_email or 'keine E-Mail-Adresse' }}. Vorlagen: Einstellungen → Kunden-Mails.</p>
+    {% for m in mail_log %}<span class="muted">{{ m.sent_at|lokal('%d.%m. %H:%M') }} · {{ m.subject[:60] }}{% if m.error %} · <span class="err">nicht gesendet</span>{% endif %}</span><br>{% endfor %}
+  </div>
+  <div class="card">
+    <strong>Retoure</strong>
+    {% for r in returns %}<p><a href="/retoure/{{ r.id }}">Retoure vom {{ r.created_at|lokal('%d.%m.%Y') }}</a> · {{ r.status }}</p>{% endfor %}
+    {% if o.status in ("versendet", "label_erstellt") %}<p><a class="btn btn-light" href="/retoure/neu?order_id={{ o.id }}">Retoure anlegen</a></p>
+    {% elif not returns %}<p class="muted">Erst nach dem Versand möglich.</p>{% endif %}
   </div>
 </div>
 <div class="table-wrap"><table>

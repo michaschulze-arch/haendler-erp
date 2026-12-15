@@ -350,20 +350,54 @@ def create_invoice(cfg: Config, s, order_id: int) -> Invoice:
     return inv
 
 
-def create_correction(cfg: Config, s, invoice_id: int) -> Invoice:
-    """Vollständige Rechnungskorrektur (Storno) zu einer Rechnung."""
+def _partial_lines(orig: Invoice, items: dict, shipping: bool):
+    """Positionen einer Teil-Korrektur (Retoure einzelner Artikel), Steuersatz wie in der Rechnung."""
+    rate = Decimal(str((orig.taxes or [{}])[0].get("rate", "19")))
+    lines = []
+    for l in orig.lines:
+        if l.get("sku") and items.get(l["sku"]):
+            qty = min(int(items[l["sku"]]), int(l.get("qty") or 0))
+            if qty > 0:
+                unit = Decimal(str(l["unit_gross"]))
+                lines.append({"sku": l["sku"], "title": l["title"], "qty": qty, "unit_gross": str(unit), "gross": D(unit * qty)})
+        elif shipping and l.get("title") == "Versandkosten":
+            lines.append({**l, "gross": D(Decimal(str(l["gross"])))})
+    if not lines:
+        raise InvoiceError("Keine der zurückgegebenen Positionen steht auf der Rechnung")
+    gross = sum((l["gross"] for l in lines), Decimal("0"))
+    net = D(gross / (1 + rate / 100))
+    for l in lines:
+        l["net"] = D(l["gross"] / (1 + rate / 100))
+    rest = net - sum((l["net"] for l in lines), Decimal("0"))
+    if rest:
+        max(lines, key=lambda l: abs(l["gross"]))["net"] += rest
+    for l in lines:
+        l["rate"], l["gross"], l["net"] = str(rate), str(l["gross"]), str(l["net"])
+    return lines, [{"rate": str(rate), "net": str(net), "tax": str(gross - net)}], net, gross - net, gross
+
+
+def create_correction(cfg: Config, s, invoice_id: int, items: dict | None = None, shipping: bool = False) -> Invoice:
+    """Rechnungskorrektur zu einer Rechnung: vollständig (Storno) oder – mit items {sku: menge} – nur für
+    zurückgegebene Artikel (Teilgutschrift bei Retouren)."""
     orig = s.scalar(select(Invoice).options(selectinload(Invoice.company)).where(Invoice.id == invoice_id))
     if orig.kind != "rechnung":
         raise InvoiceError("Nur Rechnungen können korrigiert werden")
-    if s.scalar(select(Invoice).where(Invoice.corrects_id == orig.id)):
+    existing = s.scalars(select(Invoice).where(Invoice.corrects_id == orig.id)).all()
+    if existing and (not items or any(Decimal(str(e.gross)) >= Decimal(str(orig.gross)) for e in existing)):
         raise InvoiceError(f"Zu {orig.number} gibt es bereits eine Rechnungskorrektur")
+    if items:
+        p_lines, p_taxes, p_net, p_tax, p_gross = _partial_lines(orig, items, shipping)
+        if sum((Decimal(str(e.gross)) for e in existing), Decimal("0")) + p_gross > Decimal(str(orig.gross)):
+            raise InvoiceError("Die Gutschriften wären höher als die Rechnung")
     cc, inv_cfg = _company_cfg(cfg, orig.company.key)
     o = s.get(Order, orig.order_id) if orig.order_id else None
     now = datetime.now(BERLIN).replace(tzinfo=None)
     corr = Invoice(company_id=orig.company_id, order_id=orig.order_id, kind="korrektur", corrects_id=orig.id,
                    number=_next_number(s, orig.company, inv_cfg.get("prefix_correction", "RK-"), now.year),
                    invoice_date=now, service_date=orig.service_date, customer=orig.customer,
-                   lines=orig.lines, taxes=orig.taxes, net=orig.net, tax=orig.tax, gross=orig.gross,
+                   lines=p_lines if items else orig.lines, taxes=p_taxes if items else orig.taxes,
+                   net=p_net if items else orig.net, tax=p_tax if items else orig.tax,
+                   gross=p_gross if items else orig.gross,
                    currency=orig.currency, tax_note=orig.tax_note, pdf_path="", sha256="")
     ref = o.external_id if o else orig.number
     acc_name = next((a.name for a in cfg.accounts if o and a.key == o.account_key), "")
@@ -371,7 +405,7 @@ def create_correction(cfg: Config, s, invoice_id: int) -> Invoice:
     pdf = _embed(pdf, build_xml(corr, orig.company.name, inv_cfg, ref, corrects_number=orig.number))
     _store(corr, orig.company.key, pdf)
     s.add(corr)
-    if o:
+    if o and not items:
         o.invoice_id, o.invoice_number = None, None  # neue Rechnung wieder möglich
     s.commit()
     return corr

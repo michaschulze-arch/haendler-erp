@@ -97,6 +97,8 @@
   <a href="/shops" class="{{ 'on' if p.startswith('/shops') }}">Eigener Shop</a>
   <a href="/bestellungen" class="{{ 'on' if p.startswith('/bestellung') or p.startswith('/druck') }}">Bestellungen
      {% if nav.open %}<span class="count">{{ nav.open }}</span>{% endif %}</a>
+  <a href="/retouren" class="{{ 'on' if p.startswith('/retoure') }}">Retouren</a>
+  <a href="/regeln" class="{{ 'on' if p.startswith('/regeln') }}">Automatik-Regeln</a>
   <a href="/rechnungen" class="{{ 'on' if p.startswith('/rechnung') }}">Rechnungen</a>
   <a href="/buchhaltung" class="{{ 'on' if p.startswith('/buchhaltung') }}">Buchhaltung</a>
   <a href="/inhalte" class="{{ 'on' if p.startswith('/inhalte') }}">Inhalte & Angebote</a>

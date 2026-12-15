@@ -4,8 +4,10 @@
 <meta property="og:title" content="{{ item.title }}">
 {% if item.images %}{% set u = item.images[0].url %}<meta property="og:image" content="{{ (request.url.scheme ~ '://' ~ request.url.netloc ~ u) if u.startswith('/') else u }}">{% endif %}
 <script type="application/ld+json">{{ jsonld|tojson }}</script>
+<script type="application/ld+json">{{ jsonld_bc|tojson }}</script>
 {% endblock %}
 {% block content %}
+<nav class="crumbs" aria-label="Brotkrumen">{% for t, u in crumbs %}{% if u %}<a href="{{ u }}">{{ t }}</a> › {% else %}<span>{{ t[:60] }}</span>{% endif %}{% endfor %}</nav>
 <div class="prod">
   <div class="gallery">
     <div class="main">{% if item.images %}<img id="mainimg" src="{{ item.images[0].url }}" alt="{{ item.images[0].alt or item.title }}">{% endif %}</div>
@@ -75,6 +77,21 @@
     </form>
     {% if item.bullets %}<ul class="features">{% for b in item.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
     {% if item.description %}<div class="content">{{ clean_html(item.description)|safe }}</div>{% endif %}
+    <p class="morelinks">
+      {% if item.group %}<a href="{{ base }}/kategorie/{{ slugify(item.group) }}">Alle {{ item.group }}</a>{% endif %}
+      {% if item.brand %} · <a href="{{ base }}/marke/{{ slugify(item.brand) }}">Mehr von {{ item.brand }}</a>{% endif %}
+      {% if item.sizes %}<br>Größen: {% for z in item.sizes %}<a href="{{ base }}/groesse/{{ z }}">Socken in {{ z }}</a>{{ ' · ' if not loop.last }}{% endfor %}{% endif %}
+    </p>
   </div>
 </div>
+{% if other_packs %}
+<section class="related"><h2>{{ item.group }} in anderen Packgrößen</h2>
+  <div class="chips">{% for i in other_packs %}<a href="{{ base }}/p/{{ i.slug }}">{{ i.pairs }} Paar – {{ 'ab ' if i.price_varies }}{{ money(i.price_from) }}</a>{% endfor %}</div>
+</section>{% endif %}
+{% if related %}
+<section class="related"><h2>Das könnte Ihnen auch gefallen</h2>
+  <div class="grid">{% for i in related %}
+    <a class="card" href="{{ base }}/p/{{ i.slug }}"><div class="img">{% if i.images %}<img src="{{ i.images[0].url }}" alt="{{ i.images[0].alt or i.title }}" loading="lazy">{% endif %}</div>
+      <div class="t">{{ i.title }}</div><div class="p">{{ 'ab ' if i.price_varies }}{{ money(i.price_from) }}</div></a>{% endfor %}</div>
+</section>{% endif %}
 {% endblock %}

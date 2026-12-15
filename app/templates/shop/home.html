@@ -2,7 +2,7 @@
 {% block content %}
 {% if start and (start.title or start.body) %}
 <section class="hero"><h1>{{ start.title or sh.name }}</h1>{% if start.body %}<p>{{ start.body }}</p>{% endif %}</section>
-{% elif heading %}<h1>{{ heading }}</h1>{% if intro %}<p class="muted" style="margin-top:-6px">{{ intro }}</p>{% endif %}{% else %}<h1>{{ sh.name }}</h1>{% endif %}
+{% elif heading %}{% if crumbs %}<nav class="crumbs" aria-label="Brotkrumen">{% for t, u in crumbs %}{% if u %}<a href="{{ u }}">{{ t }}</a> › {% else %}<span>{{ t }}</span>{% endif %}{% endfor %}</nav>{% endif %}<h1>{{ heading }}</h1>{% if intro %}<p class="muted" style="margin-top:-6px">{{ intro }}</p>{% endif %}{% else %}<h1>{{ sh.name }}</h1>{% endif %}
 {% if facets %}
 <form class="filterbar" method="get" action="" role="search">
   <input name="q" value="{{ active.q }}" placeholder="Suchbegriff, z. B. Wolle" aria-label="Suchbegriff">
@@ -38,5 +38,7 @@
   </a>
   {% else %}<p class="muted">{{ 'Keine passenden Socken gefunden – bitte Filter ändern.' if active and (active.q or active.farbe or active.groesse) else 'Hier erscheinen bald unsere Produkte.' }}</p>{% endfor %}
 </div>
+{% if rel_cats %}<section class="related"><h2>{{ 'Weitere Kategorien' if heading_is_cat else 'Kategorien' }}</h2>
+  <div class="chips">{% for g in rel_cats %}<a href="{{ base }}/kategorie/{{ slugify(g) }}">{{ g }}</a>{% endfor %}</div></section>{% endif %}
 {% if seo_body and not noindex %}<section class="seo-text">{{ clean_html(seo_body)|safe }}</section>{% endif %}
 {% endblock %}
