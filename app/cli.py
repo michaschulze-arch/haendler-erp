@@ -35,6 +35,14 @@ def main(argv=None):
     p4 = sub.add_parser("texte-import", help="Neue Produkttexte, Bildnamen und Varianten-Regeln aus JSON übernehmen")
     p4.add_argument("--firma", required=True)
     p4.add_argument("--datei", required=True)
+    p5 = sub.add_parser("shop-import", help="Alle Produkte eines (eigenen) Shopify-Shops über die öffentliche Adresse übernehmen")
+    p5.add_argument("--firma", required=True)
+    p5.add_argument("--url", required=True, help="z. B. https://sockstock.net")
+    p5.add_argument("--kollektion", default="", help="nur diese Kollektion (Handle aus der Adresse)")
+    p5.add_argument("--marken", default="", help="nur diese Marken, Komma-getrennt, z. B. Asaka,Max Lindner,Bale")
+    p5.add_argument("--ersetzen", action="store_true", help="andere Artikel dieser Marken im Shop ausblenden")
+    p5.add_argument("--speichern", action="store_true", help="ohne diesen Schalter wird nur angezeigt, nichts gespeichert")
+    p5.add_argument("--json", default="", help="zusätzlich als Produktpaket-Datei speichern")
     a = ap.parse_args(argv)
 
     cfg = load_config()
@@ -58,6 +66,40 @@ def main(argv=None):
             res = importer.package_apply(s, company.id, products, laden.save_image, take_stock=a.bestand,
                                          log=lambda m: print(m, flush=True))
         print(f"Fertig: {res['created']} neu, {res['updated']} aktualisiert, {res['images']} Bilder gespeichert.")
+
+    elif a.cmd == "shop-import":
+        from collections import Counter
+        marken = [m for m in a.marken.split(",") if m.strip()]
+        products = importer.fetch_shopify_public(a.url, a.kollektion, marken)
+        products = [p for p in products if any(v["sku"] for v in p["variants"]["nodes"])]
+        print(f"{len(products)} Produkte, {sum(len(p['variants']['nodes']) for p in products)} Varianten gefunden")
+        for (marke, art), n in sorted(Counter((p["vendor"], p["productType"]) for p in products).items()):
+            print(f"  {n:>4}  {marke} – {art or '(ohne Art)'}")
+        ohne = sum(1 for p in products for v in p["variants"]["nodes"] if not v["sku"])
+        if ohne:
+            print(f"  Hinweis: {ohne} Varianten ohne Artikelnummer werden übersprungen")
+        if a.json:
+            Path(a.json).write_text(json.dumps(products, ensure_ascii=False, indent=1), encoding="utf-8")
+            print(f"Paket gespeichert: {a.json}")
+        if not a.speichern:
+            print("Nur Anzeige – zum Übernehmen den Befehl mit --speichern wiederholen.")
+            return
+        with SessionLocal() as s:
+            company = s.scalar(select(Company).where(Company.key == a.firma))
+            if not company:
+                sys.exit(f"Firma '{a.firma}' nicht in config.yaml")
+            res = importer.package_apply(s, company.id, products, laden.save_image, log=lambda m: print(m, flush=True))
+            hidden = 0
+            if a.ersetzen:
+                skus = {v["sku"] for p in products for v in p["variants"]["nodes"]}
+                brands = {p["vendor"] for p in products}
+                for p in s.scalars(select(Product).where(Product.company_id == company.id, Product.brand.in_(brands))):
+                    if p.sku not in skus and p.shop_visible:
+                        p.shop_visible = False
+                        hidden += 1
+                s.commit()
+        print(f"Fertig: {res['created']} neu, {res['updated']} aktualisiert, {res['images']} Bilder gespeichert, "
+              f"{hidden} alte Artikel ausgeblendet.")
 
     elif a.cmd == "texte-import":
         data = json.loads(Path(a.datei).read_text(encoding="utf-8-sig"))

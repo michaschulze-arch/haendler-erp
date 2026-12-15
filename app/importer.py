@@ -254,3 +254,47 @@ def package_apply(s, company_id: int, products: list[dict], save_image, take_sto
                 log(f"Produkt gespeichert: {prod.get('title', '')[:70]}")
     s.commit()
     return {"created": created, "updated": updated, "images": images_ok}
+
+
+def fetch_shopify_public(base_url: str, collection: str = "", vendors: list[str] | None = None) -> list[dict]:
+    """Liest alle Produkte eines Shopify-Shops über die öffentliche Adresse /products.json (kein Zugang nötig)
+    und wandelt sie in das Produktpaket-Format um."""
+    import httpx
+    base = base_url.rstrip("/")
+    if not base.startswith("http"):
+        base = "https://" + base
+    path = f"/collections/{collection}/products.json" if collection else "/products.json"
+    want = {v.strip().lower() for v in (vendors or []) if v.strip()}
+    out, page = [], 1
+    with httpx.Client(timeout=30, follow_redirects=True, headers={"User-Agent": "haendler-erp"}) as c:
+        while True:
+            r = c.get(f"{base}{path}", params={"limit": 250, "page": page})
+            r.raise_for_status()
+            items = r.json().get("products") or []
+            if not items:
+                break
+            for p in items:
+                if want and (p.get("vendor") or "").strip().lower() not in want:
+                    continue
+                names = [o.get("name") for o in p.get("options") or []]
+                variants = []
+                for v in p.get("variants") or []:
+                    vals = [re.sub(r"\s*-\s*", "-", x) if isinstance(x, str) and re.search(r"\d\s*-\s*\d", x) else x
+                            for x in (v.get(f"option{i}") for i in (1, 2, 3))]
+                    sel = [{"name": n, "value": val} for n, val in zip(names, vals) if val and val != "Default Title"]
+                    variants.append({"sku": (v.get("sku") or "").strip(), "title": v.get("title") or "",
+                                     "price": str(v.get("price") or "0"), "barcode": v.get("barcode") or "",
+                                     "weight_g": int(v.get("grams") or 0), "selectedOptions": sel,
+                                     "available": v.get("available", True)})
+                out.append({"title": p.get("title", ""), "handle": p.get("handle", ""), "vendor": p.get("vendor", ""),
+                            "productType": p.get("product_type", ""), "tags": p.get("tags") if isinstance(p.get("tags"), list)
+                            else [t.strip() for t in (p.get("tags") or "").split(",") if t.strip()],
+                            "descriptionHtml": p.get("body_html") or "", "seo": {},
+                            "options": [{"name": n, "values": [re.sub(r"(\d)\s*-\s*(\d)", r"\1-\2", str(x)) for x in o.get("values", [])]} for n, o in zip(names, p.get("options") or [])],
+                            "media": {"nodes": [{"image": {"url": im.get("src")}, "alt": im.get("alt") or p.get("title", "")}
+                                                for im in p.get("images") or []]},
+                            "variants": {"nodes": variants}})
+            page += 1
+            if page > 40:
+                break
+    return out

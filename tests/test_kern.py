@@ -111,3 +111,24 @@ def test_ebay_loeschung_challenge(monkeypatch, tmp_path):
     assert json.loads(r.body) == {"challengeResponse": want}
     from app.security import PUBLIC_POST
     assert PUBLIC_POST.match("/ebay/konto-loeschung")
+
+
+def test_shopify_public_import(monkeypatch):
+    import httpx
+    from app import importer
+    data = {"products": [{"title": "Asaka 6er-Pack Sneakersocken", "handle": "asaka-6er", "vendor": "Asaka",
+                          "product_type": "Sneakersocken", "tags": ["Bambus"], "body_html": "<p>x</p>",
+                          "options": [{"name": "Größe", "values": ["35 - 38"]}, {"name": "Farbe", "values": ["Schwarz"]}],
+                          "variants": [{"sku": "SS1206", "price": "24.95", "option1": "35 - 38", "option2": "Schwarz", "grams": 120}],
+                          "images": [{"src": "https://cdn.shopify.com/a.jpg", "alt": None}]},
+                         {"title": "Fremd", "handle": "f", "vendor": "Andere", "variants": [{"sku": "X"}]}]}
+    calls = []
+    real = httpx.Client
+
+    def handler(req):
+        calls.append(str(req.url))
+        return httpx.Response(200, json=data if req.url.params.get("page") == "1" else {"products": []})
+    monkeypatch.setattr(httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler)))
+    out = importer.fetch_shopify_public("sockstock.net", "", ["asaka"])
+    assert len(out) == 1 and out[0]["variants"]["nodes"][0]["selectedOptions"][1]["value"] == "Schwarz"
+    assert out[0]["media"]["nodes"][0]["image"]["url"].endswith("a.jpg") and "products.json" in calls[0]
