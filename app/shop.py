@@ -903,6 +903,12 @@ def apply_texts(s, company_id: int, data: dict) -> dict:
         main.slug = t.get("slug") or main.slug
         done += 1
     for rule in data.get("rules", []):
+        if rule.get("hide_skus"):  # Artikel, die es (so) nicht mehr gibt, im Shop ausblenden
+            for p in products:
+                if p.sku in set(rule["hide_skus"]) and p.shop_visible:
+                    p.shop_visible = False
+                    hidden += 1
+            continue
         size, colors = rule.get("size"), set(rule.get("only_colors") or [])
         for p in products:
             parts = [x.strip() for x in (p.variant_label or "").split(" / ")]
