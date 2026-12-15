@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
 {% if description %}<meta name="description" content="{{ description }}">{% endif %}
+{% if canonical and not noindex %}<link rel="canonical" href="{{ canonical }}">{% endif %}
 {% if noindex %}<meta name="robots" content="noindex">{% endif %}
 {% if sh.google_verification %}<meta name="google-site-verification" content="{{ sh.google_verification }}">{% endif %}
 {% block head %}{% endblock %}
@@ -66,7 +67,8 @@
   footer.bottom .wrap { display:flex; flex-wrap:wrap; gap:18px; justify-content:space-between; }
   footer.bottom nav { display:flex; flex-wrap:wrap; gap:16px; } footer.bottom a { color:var(--muted); }
   .content img { max-width:100%; height:auto; }
-  @media (max-width:820px) { .hsearch input { width:120px; } .prod, .two { grid-template-columns:1fr; gap:22px; } .hero { padding:30px 22px; } .hero h1 { font-size:28px; } nav.menu { display:none; } }
+  @media (max-width:820px) { .hsearch input { width:120px; } .prod, .two { grid-template-columns:1fr; gap:22px; } .hero { padding:30px 22px; } .hero h1 { font-size:28px; } nav.menu { gap:14px; font-size:14px; } }
+  .seo-links p { margin:0 0 8px; font-size:13px; line-height:1.7; } .seo-links a { color:inherit; }
 </style>
 </head>
 <body>
@@ -78,6 +80,12 @@
 </div></header>
 <main><div class="wrap">{% block content %}{% endblock %}</div></main>
 <footer class="bottom"><div class="wrap">
+  <div class="seo-links">
+    {% if idx.marken %}<p><strong>Marken:</strong> {% for m in idx.marken %}<a href="{{ base }}/marke/{{ slugify(m) }}">{{ m }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+    {% if menu %}<p><strong>Sockenarten:</strong> {% for g in menu %}<a href="{{ base }}/kategorie/{{ slugify(g) }}">{{ g }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+    {% if idx.groessen %}<p><strong>Größen:</strong> {% for z in idx.groessen %}<a href="{{ base }}/groesse/{{ z }}">{{ z }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+    {% if idx.paare %}<p><strong>Packgrößen:</strong> {% for n in idx.paare %}<a href="{{ base }}/paar/{{ n }}">{{ n }} Paar</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+  </div>
   <nav>{% for slug, t in legal %}<a href="{{ base }}/seite/{{ slug }}">{{ t }}</a>{% endfor %}</nav>
   <div>© {{ sh.name }} · Powered by <a href="{{ attribution_url }}">{{ attribution_text }}</a></div>
 </div></footer>

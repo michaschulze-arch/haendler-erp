@@ -164,7 +164,9 @@ def group_products(products: list[Product], res: dict) -> list[dict]:
                 (sizes if re.search(r"\d", part) else colors).add(part)
         text_all = " ".join([m.name or "", (c.get("title") or ""), m.group or "", c.get("keywords") or "",
                              re.sub(r"<[^>]+>", " ", c.get("description") or "")]).lower()
-        out.append({"colors": colors, "sizes": sizes, "text": text_all,"key": g["key"], "slug": m.slug or slugify(title), "title": title, "main": m,
+        pm = re.search(r"\b(\d+)\s*(?:paar|er-?pack)", f"{m.name} {title}", re.I)
+        out.append({"colors": colors, "sizes": sizes, "text": text_all, "key": g["key"], "brand": m.brand or "",
+                    "pairs": int(pm.group(1)) if pm else 1, "slug": m.slug or slugify(title), "title": title, "main": m,
                     "variants": g["variants"], "images": images, "price_from": min(prices),
                     "price_varies": len(set(prices)) > 1, "group": m.group, "option_values": option_values,
                     "variant_map": {v.variant_label: {"sku": v.sku, "price": money(v.price), "price_num": float(v.price),
@@ -243,7 +245,7 @@ def render(request, sh: ShopConfig, name: str, **ctx):
     from .security import clean_html
     ctx.update(sh=sh, base=base_url(request, sh), money=money, clean_html=clean_html, legal=LEGAL, pages=pg, menu=groups,
                cart_count=sum(read_cart(request, sh).values()), attribution_url=ATTR[0],
-               attribution_text=ATTR[1], slugify=slugify)
+               attribution_text=ATTR[1], slugify=slugify, idx=shop_index(sh))
     return _templates.TemplateResponse(request, f"shop/{name}", ctx)
 
 
@@ -259,8 +261,14 @@ def _filtered(request, items):
     farbe = request.query_params.get("farbe") or ""
     groesse = request.query_params.get("groesse") or ""
     kat = request.query_params.get("kategorie") or ""
+    marke = request.query_params.get("marke") or ""
+    paar = request.query_params.get("paar") or ""
     res = []
     for i in items:
+        if marke and slugify(i["brand"]) != marke:
+            continue
+        if paar and str(i["pairs"]) != paar:
+            continue
         if q and not all(w in i["text"] for w in q.split()):
             continue
         if kat and slugify(i["group"] or "") != kat:
@@ -278,8 +286,11 @@ def _filtered(request, items):
         res.append(i)
     facets = {"farben": sorted({c for i in items for c in i["colors"]}),
               "groessen": sorted({z for i in items for z in i["sizes"]}, key=_size_key),
-              "kategorien": sorted({i["group"] for i in items if i["group"]})}
-    active = {"q": request.query_params.get("q") or "", "farbe": farbe, "groesse": groesse, "kategorie": kat}
+              "kategorien": sorted({i["group"] for i in items if i["group"]}),
+              "marken": sorted({i["brand"] for i in items if i["brand"]}),
+              "paare": sorted({i["pairs"] for i in items})}
+    active = {"q": request.query_params.get("q") or "", "farbe": farbe, "groesse": groesse, "kategorie": kat,
+              "marke": marke, "paar": paar}
     return res, facets, active
 
 
@@ -297,6 +308,62 @@ def home(request: Request, key: str):
                   noindex=filtering)
 
 
+def _landing(request, key: str, heading: str, intro: str, pick, preset: dict):
+    """Eigene, von Google auffindbare Seite je Marke, Größe und Stückzahl."""
+    sh = shop_by_key(key)
+    with SessionLocal() as s:
+        company = s.scalar(select(Company).where(Company.key == sh.company))
+        all_items = group_products(visible_products(s, sh), reserved(s, company.id))
+    sel = [i for i in all_items if pick(i)]
+    if not sel:
+        raise HTTPException(404)
+    items, facets, active = _filtered(request, sel)
+    for k, v in preset.items():
+        active[k] = active[k] or v
+    filtering = any(request.query_params.get(k) for k in ("q", "farbe", "groesse", "marke", "paar", "kategorie"))
+    return render(request, sh, "home.html", items=items, start=None, title=f"{heading} – {sh.name}", heading=heading,
+                  intro=intro, facets=facets, active=active, noindex=filtering, description=intro[:160],
+                  canonical=str(request.url).split("?")[0])
+
+
+@router.get("/shop/{key}/marke/{marke}", response_class=HTMLResponse)
+def brand_page(request: Request, key: str, marke: str):
+    name = next((b for b in _all_values(key, "brand") if slugify(b) == marke), None)
+    if not name:
+        raise HTTPException(404)
+    return _landing(request, key, f"{name} Socken", f"Alle Socken und Strümpfe von {name} – nach Größe, Farbe und Packgröße filtern.",
+                    lambda i: i["brand"] == name, {})
+
+
+@router.get("/shop/{key}/groesse/{groesse}", response_class=HTMLResponse)
+def size_page(request: Request, key: str, groesse: str):
+    return _landing(request, key, f"Socken in Größe {groesse}",
+                    f"Socken und Strümpfe in Größe {groesse} für Damen, Herren und Kinder – alle Modelle, die es in {groesse} gibt.",
+                    lambda i: groesse in i["sizes"], {"groesse": groesse})
+
+
+@router.get("/shop/{key}/paar/{n}", response_class=HTMLResponse)
+def pairs_page(request: Request, key: str, n: int):
+    head = "Socken einzeln – 1 Paar" if n == 1 else f"Socken im {n}er-Pack – {n} Paar"
+    return _landing(request, key, head, f"{head}: alle Modelle, Farben und Größen auf einen Blick.",
+                    lambda i: i["pairs"] == n, {})
+
+
+def _all_values(key: str, field: str) -> list:
+    sh = shop_by_key(key)
+    with SessionLocal() as s:
+        return sorted({getattr(p, field) for p in visible_products(s, sh) if getattr(p, field)})
+
+
+def shop_index(sh: ShopConfig) -> dict:
+    """Marken, Größen und Stückzahlen für Menü, Fußzeile und Sitemap."""
+    with SessionLocal() as s:
+        items = group_products(visible_products(s, sh), {})
+    return {"marken": sorted({i["brand"] for i in items if i["brand"]}),
+            "groessen": sorted({z for i in items for z in i["sizes"]}, key=_size_key),
+            "paare": sorted({i["pairs"] for i in items})}
+
+
 @router.get("/shop/{key}/kategorie/{group}", response_class=HTMLResponse)
 def category(request: Request, key: str, group: str):
     sh = shop_by_key(key)
@@ -308,8 +375,12 @@ def category(request: Request, key: str, group: str):
         raise HTTPException(404)
     items, facets, active = _filtered(request, cat_items)
     active["kategorie"] = group
-    return render(request, sh, "home.html", items=items, start=None, title=f"{cat_items[0]['group']} – {sh.name}",
-                  heading=cat_items[0]["group"], facets=facets, active=active)
+    name = cat_items[0]["group"]
+    filtering = any(request.query_params.get(k) for k in ("q", "farbe", "groesse", "marke", "paar"))
+    return render(request, sh, "home.html", items=items, start=None, title=f"{name} – {sh.name}", heading=name,
+                  intro=f"{name} in allen Größen und Farben – einzeln oder im Vorteilspack.", facets=facets, active=active,
+                  heading_is_cat=True, noindex=filtering, description=f"{name} kaufen bei {sh.name}: alle Größen, Farben und Packgrößen.",
+                  canonical=str(request.url).split("?")[0])
 
 
 @router.get("/shop/{key}/p/{slug}", response_class=HTMLResponse)
@@ -576,6 +647,9 @@ def sitemap(request: Request, key: str):
         items = group_products(visible_products(s, sh), {})
     urls = [f"{host}/"] + [f"{host}/p/{i['slug']}" for i in items] \
         + [f"{host}/kategorie/{slugify(g)}" for g in sorted({i['group'] for i in items if i['group']})] \
+        + [f"{host}/marke/{slugify(b)}" for b in sorted({i['brand'] for i in items if i['brand']})] \
+        + [f"{host}/groesse/{z}" for z in sorted({z for i in items for z in i['sizes']}, key=_size_key)] \
+        + [f"{host}/paar/{n}" for n in sorted({i['pairs'] for i in items})] \
         + [f"{host}/seite/{slug}" for slug, _ in LEGAL]
     xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' \
         + "".join(f"  <url><loc>{u}</loc></url>\n" for u in urls) + "</urlset>\n"

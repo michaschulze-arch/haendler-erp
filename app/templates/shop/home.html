@@ -2,7 +2,7 @@
 {% block content %}
 {% if start and (start.title or start.body) %}
 <section class="hero"><h1>{{ start.title or sh.name }}</h1>{% if start.body %}<p>{{ start.body }}</p>{% endif %}</section>
-{% elif heading %}<h1>{{ heading }}</h1>{% else %}<h1>{{ sh.name }}</h1>{% endif %}
+{% elif heading %}<h1>{{ heading }}</h1>{% if intro %}<p class="muted" style="margin-top:-6px">{{ intro }}</p>{% endif %}{% else %}<h1>{{ sh.name }}</h1>{% endif %}
 {% if facets %}
 <form class="filterbar" method="get" action="" role="search">
   <input name="q" value="{{ active.q }}" placeholder="Suchbegriff, z. B. Wolle" aria-label="Suchbegriff">
@@ -10,10 +10,18 @@
     {% for g in facets.groessen %}<option {{ 'selected' if g == active.groesse }}>{{ g }}</option>{% endfor %}</select>{% endif %}
   {% if facets.farben %}<select name="farbe" aria-label="Farbe" onchange="this.form.submit()"><option value="">Alle Farben</option>
     {% for f in facets.farben %}<option {{ 'selected' if f == active.farbe }}>{{ f }}</option>{% endfor %}</select>{% endif %}
+  {% if facets.paare|length > 1 %}<select name="paar" aria-label="Stückzahl" onchange="this.form.submit()"><option value="">Alle Packgrößen</option>
+    {% for n in facets.paare %}<option value="{{ n }}" {{ 'selected' if n|string == active.paar }}>{{ n }} Paar</option>{% endfor %}</select>{% endif %}
+  {% if facets.marken|length > 1 %}<select name="marke" aria-label="Marke" onchange="this.form.submit()"><option value="">Alle Marken</option>
+    {% for m in facets.marken %}<option value="{{ slugify(m) }}" {{ 'selected' if slugify(m) == active.marke }}>{{ m }}</option>{% endfor %}</select>{% endif %}
   {% if facets.kategorien|length > 1 and not heading_is_cat %}<select name="kategorie" aria-label="Kategorie" onchange="this.form.submit()"><option value="">Alle Kategorien</option>
     {% for k in facets.kategorien %}<option value="{{ slugify(k) }}" {{ 'selected' if slugify(k) == active.kategorie }}>{{ k }}</option>{% endfor %}</select>{% endif %}
   <button class="btn">Finden</button>
 </form>
+{% if not heading and not (active.q or active.farbe or active.groesse) %}
+<div class="chips" style="margin:0 0 18px"><strong>Nach Größe:</strong>{% for z in idx.groessen %}<a href="{{ base }}/groesse/{{ z }}">{{ z }}</a>{% endfor %}</div>
+<div class="chips" style="margin:0 0 22px"><strong>Nach Stückzahl:</strong>{% for n in idx.paare %}<a href="{{ base }}/paar/{{ n }}">{{ n }} Paar</a>{% endfor %}</div>
+{% endif %}
 {% if active.q or active.farbe or active.groesse %}<div class="chips">
   {% if active.q %}<span>„{{ active.q }}“</span>{% endif %}{% if active.groesse %}<span>Größe {{ active.groesse }}</span>{% endif %}
   {% if active.farbe %}<span>{{ active.farbe }}</span>{% endif %}<a href="?">Filter zurücksetzen ✕</a>
