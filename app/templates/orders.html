@@ -54,8 +54,10 @@
 {% if sel %}
 <div class="selbar" id="selbar">
   <span><strong id="selcount">0</strong> ausgewählt</span>
-  {% if f.status == "neu" %}<button name="aktion" value="labels_pack">Labels + Packliste drucken</button>{% endif %}
-  <button name="aktion" value="pack" class="btn-light">Nur Packliste</button>
+  {% if f.status == "neu" %}<button name="aktion" value="versand" title="Pickliste, dann je Bestellung Rechnung bzw. Lieferschein + DHL-Label">Versand starten: Rechnung/Lieferschein + Label</button>
+  <button name="aktion" value="labels_pack" class="btn-light">Nur Labels + Packliste</button>{% endif %}
+  <button name="aktion" value="lieferscheine" class="btn-light">Lieferscheine</button>
+  <button name="aktion" value="pack" class="btn-light">Pickliste</button>
   <button formaction="/rechnungen/erstellen" class="btn-light">Rechnungen erstellen</button>
   <select name="aktion2" id="mehr" class="btn-light" style="width:auto">
     <option value="">Weitere Aktion …</option>

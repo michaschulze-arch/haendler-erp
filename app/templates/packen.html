@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Packen{% endblock %}
+{% block content %}
+<h1>Packstation</h1>
+{% if msg %}<div class="card" style="font-size:18px">{{ msg }}</div>{% endif %}
+<form method="get" class="card" style="display:flex;gap:10px">
+  <input name="code" value="" autofocus autocomplete="off" placeholder="Lieferschein, Packzettel oder DHL-Label scannen …" style="font-size:20px;flex:1">
+  <button>Öffnen</button>
+</form>
+{% if hint %}<div class="card err">{{ hint }}</div>{% endif %}
+{% if o %}
+<div class="card">
+  <h2 style="margin-top:0">{{ o.external_id }} · {{ o.ship_name }}{% if o.ship_country != "DE" %} · {{ o.ship_country }}{% endif %}</h2>
+  {% if o.note %}<p class="err"><strong>Notiz:</strong> {{ o.note }}</p>{% endif %}
+  {% if o.tags %}<p>{% for t in o.tags.split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span> {% endfor %}</p>{% endif %}
+  {% if o.status != "label_erstellt" %}<p class="err">Status: {{ status_labels.get(o.status, o.status) }}{% if o.status == "neu" %} – es gibt noch kein Label.{% endif %}</p>{% endif %}
+  {% if o.packed_at %}<p class="muted">Bereits gepackt am {{ o.packed_at|lokal }}{% if o.packed_by %} von {{ o.packed_by }}{% endif %}.</p>{% endif %}
+  <table style="font-size:18px">
+    {% for i in o.items %}{% set p = prods.get(i.sku) %}
+    <tr><td style="width:40px"><input type="checkbox" class="pk" style="width:26px;height:26px"></td>
+      <td style="font-size:26px;font-weight:700;width:70px">{{ i.quantity }}×</td>
+      <td><strong>{{ i.sku }}</strong>{% if p and p.location %} · Platz {{ p.location }}{% endif %}<br><span class="muted">{{ i.title[:100] }}</span></td></tr>
+    {% endfor %}
+  </table>
+  <form method="post" action="/packen/{{ o.id }}/fertig" style="margin-top:16px">
+    <button id="done" style="font-size:20px;padding:14px 26px" {{ 'disabled' if o.items|length > 1 }}>Fertig gepackt</button>
+    {% if o.status == "label_erstellt" and o.label_path %}<a class="btn btn-light" href="/bestellung/{{ o.id }}/label.pdf" target="_blank">Label nochmal drucken</a>{% endif %}
+    <a class="btn btn-light" href="/bestellung/{{ o.id }}/lieferschein.pdf" target="_blank">Lieferschein</a>
+  </form>
+</div>
+<script>
+  const boxes = document.querySelectorAll('.pk'), done = document.getElementById('done');
+  boxes.forEach(b => b.addEventListener('change', () => { done.disabled = [...boxes].some(x => !x.checked) && boxes.length > 1; }));
+</script>
+{% endif %}
+<div class="card">
+  <strong>Noch zu packen ({{ todo|length }})</strong>
+  <table>{% for t in todo[:50] %}<tr><td><a href="/packen?code={{ t.external_id|urlencode }}">{{ t.external_id }}</a></td><td>{{ t.ship_name }}</td><td class="muted">{{ t.channel }}</td></tr>
+  {% else %}<tr><td class="muted">Alles gepackt.</td></tr>{% endfor %}</table>
+</div>
+{% endblock %}

@@ -69,6 +69,8 @@ class Order(Base):
     invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     payment_method: Mapped[str] = mapped_column(String(30), default="")   # paypal, stripe, vorkasse ...
     payment_ref: Mapped[str] = mapped_column(String(200), default="")
+    packed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # an der Packstation fertig
+    packed_by: Mapped[str] = mapped_column(String(100), default="")
     tags: Mapped[str] = mapped_column(String(300), default="")  # Merkmale, z. B. „Eilig, Geschenk“ (Regeln)
     note: Mapped[str] = mapped_column(Text, default="")  # interne Notiz
 

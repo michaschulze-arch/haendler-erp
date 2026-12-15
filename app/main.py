@@ -3,6 +3,8 @@
 Copyright (C) 2026 – Lizenz: GNU AGPL v3 mit Zusatzbedingungen nach § 7(b),
 siehe LICENSE und ZUSATZBEDINGUNGEN.md.
 """
+import hashlib
+import io
 import json
 from decimal import Decimal
 import logging
@@ -146,16 +148,38 @@ def media(name: str):
 security = HTTPBasic()
 
 
+# Mitarbeiter-Rolle „lager“ darf nur Bestellungen, Drucken, Packen und Retouren
+LAGER_PATHS = ("/bestellung", "/stapel", "/druck", "/packen", "/retoure", "/labels", "/media", "/rechnung/")
+
+
+def _pw_hash(pw: str, salt: bytes) -> str:
+    return hashlib.scrypt(pw.encode(), salt=salt, n=2 ** 14, r=8, p=1).hex()
+
+
+def _user_ok(name: str, pw: str) -> str | None:
+    """Prüft weitere Benutzer (Einstellungen → Benutzer). Gibt die Rolle zurück."""
+    with SessionLocal() as s:
+        users = einst.get(cfg, s, "benutzer") or {}
+    u = users.get(name)
+    if u and secrets.compare_digest(_pw_hash(pw, bytes.fromhex(u["salt"])), u["hash"]):
+        return u.get("role", "lager")
+    return None
+
+
 def auth(request: Request, c: HTTPBasicCredentials = Depends(security)):
     ip = sicher.client_ip(request)
     if sicher.login_blocked(ip):  # Schutz gegen Passwort-Raten
         raise HTTPException(429, "Zu viele Fehlversuche – bitte 15 Minuten warten.")
     ok_user = secrets.compare_digest(c.username.encode(), cfg.web_user.encode())
     ok_pw = secrets.compare_digest(c.password.encode(), cfg.web_password.encode())
-    if not (ok_user and ok_pw):
+    role = "admin" if (ok_user and ok_pw) else _user_ok(c.username, c.password)
+    if not role:
         sicher.login_failed(ip)
         raise HTTPException(401, headers={"WWW-Authenticate": "Basic"})
     sicher.login_ok(ip)
+    request.state.user, request.state.role = c.username, role
+    if role == "lager" and request.url.path != "/" and not request.url.path.startswith(LAGER_PATHS):
+        raise HTTPException(403, "Kein Zugriff – dieser Bereich ist nur für Administratoren.")
 
 
 def nav_counts() -> dict:
@@ -177,6 +201,8 @@ ATTRIBUTION_TEXT = "sockenshoppen.de"
 
 def render(request, name, **ctx):
     ctx["nav"] = nav_counts()
+    ctx["role"] = getattr(request.state, "role", "admin")
+    ctx["user"] = getattr(request.state, "user", "")
     ctx["app_name"] = cfg.app_name
     ctx["attribution_url"], ctx["attribution_text"] = ATTRIBUTION_URL, ATTRIBUTION_TEXT
     ctx["status_labels"] = STATUS_LABELS
@@ -313,6 +339,17 @@ def label_cancel(order_id: int):
     return RedirectResponse(f"/bestellung/{order_id}", 303)
 
 
+@app.get("/bestellung/{order_id}/lieferschein.pdf", dependencies=[Depends(auth)])
+def delivery_note_pdf(order_id: int):
+    from . import packliste
+    with SessionLocal() as s:
+        pdf = packliste.delivery_notes(cfg, s, [order_id]).get(order_id)
+    if not pdf:
+        raise HTTPException(404)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="lieferschein-{order_id}.pdf"'})
+
+
 @app.get("/bestellung/{order_id}/label.pdf", dependencies=[Depends(auth)])
 def label_pdf(order_id: int):
     with SessionLocal() as s:
@@ -342,6 +379,48 @@ async def batch_action(request: Request):
     if not ids:
         return RedirectResponse(back, 303)
     msgs = []
+    if action in ("versand", "lieferscheine"):
+        # Wie Billbee-Stapeldruck: je Bestellung Rechnung (oder Lieferschein, wo keine Rechnung erstellt wird, z. B. OTTO)
+        # und direkt dahinter das DHL-Label – vorne die Pickliste
+        from pypdf import PdfReader, PdfWriter
+        errors, n_labels = [], 0
+        if action == "versand":
+            for oid in ids:
+                try:
+                    versand.create_label(cfg, oid)
+                    n_labels += 1
+                except Exception as e:  # noqa: BLE001
+                    errors.append(str(e))
+        w = PdfWriter()
+        with SessionLocal() as s:
+            w.append(io.BytesIO(packliste.build(s, ids, with_slips=False)))
+            notes = packliste.delivery_notes(cfg, s, ids)
+            orders = s.scalars(select(Order).where(Order.id.in_(ids)).order_by(Order.order_date)).all()
+            for o in orders:
+                acc = next((a for a in cfg.accounts if a.key == o.account_key), None)
+                if action == "versand" and acc and acc.invoices and not o.invoice_id and o.status != "storniert":
+                    try:
+                        inv = rechnung.create_invoice(cfg, s, o.id)
+                        _auto_deliver(s, inv.id)
+                    except Exception as e:  # noqa: BLE001
+                        errors.append(str(e))
+                    s.refresh(o)
+                doc = None
+                if action == "versand" and o.invoice_id:
+                    inv = s.get(Invoice, o.invoice_id)
+                    if inv and inv.pdf_path and Path(inv.pdf_path).exists():
+                        doc = Path(inv.pdf_path).read_bytes()
+                w.append(io.BytesIO(doc or notes[o.id]))
+                if action == "versand" and o.label_path and Path(o.label_path).exists():
+                    w.append(o.label_path)
+        versand.BATCH_DIR.mkdir(parents=True, exist_ok=True)
+        out = versand.BATCH_DIR / f"versand-{datetime.now():%Y%m%d-%H%M%S-%f}.pdf"
+        with open(out, "wb") as fh:
+            w.write(fh)
+        url = f"/druck?anzahl={n_labels}&datei=" + quote(out.name)
+        if errors:
+            url += "&msg=" + quote(" | ".join(errors)[:1200])
+        return RedirectResponse(url, 303)
     if action in ("labels_pack", "pack"):
         parts, errors, n = [], [], 0
         with SessionLocal() as s:
@@ -383,6 +462,40 @@ async def batch_action(request: Request):
     msg = msg or " | ".join(m for m in msgs if m)[:1500] or "Erledigt"
     sep = "&" if "?" in back else "?"
     return RedirectResponse(f"{back.split('&msg=')[0]}{sep}msg=" + quote(msg), 303)
+
+
+@app.get("/packen", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def packing(request: Request, code: str = "", msg: str = ""):
+    """Packstation: Lieferschein/Packzettel oder DHL-Label scannen, Artikel abhaken, „Fertig gepackt“."""
+    o, hint = None, ""
+    code = code.strip()
+    with SessionLocal() as s:
+        if code:
+            o = s.scalar(select(Order).options(selectinload(Order.items), selectinload(Order.company))
+                         .where((Order.external_id == code) | (Order.tracking_number == code)
+                                | (Order.tracking_number == code[-20:]) | (Order.invoice_number == code))
+                         .order_by(Order.id.desc()))
+            if not o:
+                hint = f"Keine Bestellung zu „{code}“ gefunden."
+        todo = s.scalars(select(Order).where(Order.status == "label_erstellt", Order.packed_at.is_(None))
+                         .order_by(Order.label_created_at)).all()
+        prods = {}
+        if o:
+            skus = [i.sku for i in o.items if i.sku]
+            prods = {p.sku: p for p in s.scalars(select(Product).where(Product.company_id == o.company_id,
+                                                                        Product.sku.in_(skus)))}
+    return render(request, "packen.html", o=o, code=code, hint=hint, msg=msg, todo=todo, prods=prods)
+
+
+@app.post("/packen/{order_id}/fertig", dependencies=[Depends(auth)])
+def packing_done(request: Request, order_id: int):
+    with SessionLocal() as s:
+        o = s.get(Order, order_id)
+        o.packed_at = datetime.utcnow()
+        o.packed_by = getattr(request.state, "user", "") or ""
+        s.commit()
+        ext = o.external_id
+    return RedirectResponse("/packen?msg=" + quote(f"{ext} gepackt ✓"), 303)
 
 
 @app.get("/regeln", response_class=HTMLResponse, dependencies=[Depends(auth)])
@@ -576,11 +689,11 @@ def return_reject(rid: int):
 
 
 @app.get("/druck", response_class=HTMLResponse, dependencies=[Depends(auth)])
-def print_page(request: Request, datei: str = "", anzahl: int = 0):
+def print_page(request: Request, datei: str = "", anzahl: int = 0, msg: str = ""):
     with SessionLocal() as s:
         failed = s.scalars(select(Order).where(Order.status == "neu", Order.last_error.is_not(None))
                            .order_by(Order.order_date)).all()
-    return render(request, "druck.html", datei=datei, anzahl=anzahl, failed=failed)
+    return render(request, "druck.html", datei=datei, anzahl=anzahl, failed=failed, msg=msg)
 
 
 @app.get("/druck/{name}", dependencies=[Depends(auth)])
@@ -1351,6 +1464,10 @@ def settings_page(request: Request, tab: str = "kanaele", msg: str = ""):
     with SessionLocal() as s:
         ebay_del_count = s.scalar(select(func.count()).select_from(EbayKontoloeschung)) or 0
     ebay_del = {"ready": all(ebay_loeschung.env()), "endpoint": ebay_loeschung.env()[1]}
+    users = {}
+    if tab == "benutzer":
+        with SessionLocal() as s:
+            users = {k: v.get("role") for k, v in (einst.get(cfg, s, "benutzer") or {}).items()}
     mail_tpls = {}
     if tab == "mails":
         from . import kundenmail
@@ -1376,7 +1493,7 @@ def settings_page(request: Request, tab: str = "kanaele", msg: str = ""):
                                  "text": pg.body if pg else ""})
                 seo_pages[sh.key] = rows
     return render(request, "einstellungen.html", tab=tab, msg=msg, channels=channels, accounts=accounts,
-                  seo_pages=seo_pages, mail_tpls=mail_tpls,
+                  seo_pages=seo_pages, mail_tpls=mail_tpls, users=users, admin_name=cfg.web_user,
                   ebay_del=ebay_del, ebay_del_count=ebay_del_count,
                   states=_sync_states(), companies=cfg.companies, dhl=cfg.dhl_accounts, shops=cfg.shops,
                   firma=firma, clean=einst.clean, products=PRODUCTS, product_keys=PRODUCT_KEYS,
@@ -1531,6 +1648,28 @@ async def shop_settings_save(request: Request):
         einst.put(cfg, s, f"shop:{key}", {**(einst.get(cfg, s, f"shop:{key}") or {}), **data})
         einst.apply(cfg, s)
     return RedirectResponse("/einstellungen?tab=shop&msg=" + quote("Gespeichert"), 303)
+
+
+@app.post("/einstellungen/benutzer", dependencies=[Depends(auth)])
+async def users_save(request: Request):
+    f = await request.form()
+    name = re.sub(r"[^a-zA-Z0-9._-]", "", f.get("name", ""))[:40]
+    with SessionLocal() as s:
+        users = einst.get(cfg, s, "benutzer") or {}
+        if f.get("loeschen") == "ja":
+            users.pop(name, None)
+            msg = f"Benutzer {name} gelöscht"
+        else:
+            pw = f.get("passwort", "")
+            if not name or name == cfg.web_user or len(pw) < 10:
+                return RedirectResponse("/einstellungen?tab=benutzer&msg=" + quote(
+                    "Fehler: Name angeben (nicht der Admin-Name) und Passwort mit mindestens 10 Zeichen"), 303)
+            salt = secrets.token_bytes(16)
+            users[name] = {"salt": salt.hex(), "hash": _pw_hash(pw, salt),
+                           "role": "admin" if f.get("rolle") == "admin" else "lager"}
+            msg = f"Benutzer {name} gespeichert"
+        einst.put(cfg, s, "benutzer", users)
+    return RedirectResponse("/einstellungen?tab=benutzer&msg=" + quote(msg), 303)
 
 
 @app.post("/einstellungen/mailvorlage", dependencies=[Depends(auth)])

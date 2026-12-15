@@ -59,7 +59,7 @@
     {% else %}<p class="muted">Kein Label nötig.</p>{% endif %}
   </div>
   <div class="card">
-    <strong>Rechnung</strong>
+    <strong>Rechnung</strong> · <a href="/bestellung/{{ o.id }}/lieferschein.pdf" target="_blank">Lieferschein</a>
     {% for inv in invoices %}
       <p><a href="/rechnung/{{ inv.id }}.pdf" target="_blank">{{ inv.number }}</a>
          {{ 'Rechnungskorrektur' if inv.kind == 'korrektur' else '' }} · {{ '%.2f'|format(inv.gross) }} €<br>
