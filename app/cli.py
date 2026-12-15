@@ -55,7 +55,8 @@ def main(argv=None):
                 sys.exit(f"Firma '{a.firma}' nicht in config.yaml")
             st = importer.package_preview(s, company.id, products)
             print(f"{st['products']} Produkte, {st['variants']} Varianten, {st['images']} Bilder – lade …")
-            res = importer.package_apply(s, company.id, products, laden.save_image, take_stock=a.bestand)
+            res = importer.package_apply(s, company.id, products, laden.save_image, take_stock=a.bestand,
+                                         log=lambda m: print(m, flush=True))
         print(f"Fertig: {res['created']} neu, {res['updated']} aktualisiert, {res['images']} Bilder gespeichert.")
 
     elif a.cmd == "texte-import":

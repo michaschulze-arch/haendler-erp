@@ -173,10 +173,41 @@ def package_preview(s, company_id: int, products: list[dict]) -> dict:
             "titles": [p.get("title", "") for p in products]}
 
 
-def package_apply(s, company_id: int, products: list[dict], save_image, take_stock: bool = False) -> dict:
+def download_images(urls: list[str], save_image, log=None) -> dict:
+    """Bilder parallel laden (8 gleichzeitig, max. 15 s je Bild). Ergebnis: URL -> eigene /media-Adresse.
+    Nicht erreichbare Bilder werden übersprungen (die Original-Adresse bleibt dann stehen)."""
     import httpx
-    created = updated = images_ok = 0
-    with httpx.Client(timeout=40, follow_redirects=True) as c:
+    from concurrent.futures import ThreadPoolExecutor
+    urls = list(dict.fromkeys(u for u in urls if u))
+    done: dict[str, str] = {}
+
+    def one(c, url):
+        try:
+            r = c.get(url)
+            r.raise_for_status()
+            return url, save_image(r.content, url.split("?")[0].rsplit("/", 1)[-1])
+        except Exception as e:  # noqa: BLE001
+            return url, e
+
+    with httpx.Client(timeout=httpx.Timeout(15, connect=8), follow_redirects=True,
+                      limits=httpx.Limits(max_connections=8)) as c, ThreadPoolExecutor(8) as pool:
+        for n, (url, res) in enumerate(pool.map(lambda u: one(c, u), urls), 1):
+            if isinstance(res, str):
+                done[url] = res
+            elif log:
+                log(f"  Bild übersprungen: {url[:90]} ({type(res).__name__})")
+            if log and (n % 25 == 0 or n == len(urls)):
+                log(f"Bilder: {n}/{len(urls)} geladen ({len(done)} ok)")
+    return done
+
+
+def package_apply(s, company_id: int, products: list[dict], save_image, take_stock: bool = False, log=None) -> dict:
+    created = updated = 0
+    all_urls = [((m or {}).get("image") or {}).get("url") for prod in products
+                for m in prod.get("media", {}).get("nodes", [])]
+    local = download_images(all_urls, save_image, log)
+    images_ok = len(local)
+    if True:
         for prod in products:
             variants = [v for v in prod.get("variants", {}).get("nodes", []) if v.get("sku")]
             if not variants:
@@ -186,14 +217,7 @@ def package_apply(s, company_id: int, products: list[dict], save_image, take_sto
                 url = ((m or {}).get("image") or {}).get("url")
                 if not url:
                     continue
-                try:
-                    r = c.get(url)
-                    r.raise_for_status()
-                    imgs.append({"url": save_image(r.content, url.split("?")[0].rsplit("/", 1)[-1]),
-                                 "alt": m.get("alt") or prod.get("title", ""), "id": ""})
-                    images_ok += 1
-                except Exception:
-                    imgs.append({"url": url, "alt": m.get("alt") or "", "id": ""})
+                imgs.append({"url": local.get(url, url), "alt": m.get("alt") or prod.get("title", ""), "id": ""})
             seo = prod.get("seo") or {}
             content = {"title": prod.get("title", ""), "bullets": [b for b in (prod.get("bullets") or []) if b],
                        "description": prod.get("descriptionHtml") or "",
@@ -226,5 +250,7 @@ def package_apply(s, company_id: int, products: list[dict], save_image, take_sto
                 if take_stock and v.get("inventoryQuantity") is not None:
                     p.stock = max(int(v["inventoryQuantity"]), 0)
             s.flush()
+            if log:
+                log(f"Produkt gespeichert: {prod.get('title', '')[:70]}")
     s.commit()
     return {"created": created, "updated": updated, "images": images_ok}
