@@ -92,9 +92,10 @@ def main(argv=None):
             hidden = 0
             if a.ersetzen:
                 skus = {v["sku"] for p in products for v in p["variants"]["nodes"]}
-                brands = {p["vendor"] for p in products}
-                for p in s.scalars(select(Product).where(Product.company_id == company.id, Product.brand.in_(brands))):
-                    if p.sku not in skus and p.shop_visible:
+                norm = lambda b: (b or "").replace("®", "").replace("™", "").strip().lower()  # noqa: E731
+                brands = {norm(p["vendor"]) for p in products}
+                for p in s.scalars(select(Product).where(Product.company_id == company.id)):
+                    if norm(p.brand) in brands and p.sku not in skus and p.shop_visible:
                         p.shop_visible = False
                         hidden += 1
                 s.commit()
