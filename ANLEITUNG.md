@@ -373,3 +373,15 @@ Den Ordner `data/` (Label-PDFs und **Rechnungsarchiv**, 8 Jahre aufbewahren) unb
 - Monatlicher Abruf der Marktplatz-Abrechnungen (Amazon, eBay, OTTO, PayPal) ins Monatspaket
 - Inhaltspflege für eBay und OTTO, weitere Marktplätze und Kassensysteme
 - Verkäuferseitiges Prime (Amazon „Versand kaufen“)
+
+## Wechsel von Billbee
+
+1. **Billbee-Konto anlegen:** Einstellungen → Verkaufskanäle → „Billbee (Übergang)“: API-Schlüssel (vom Billbee-Support), Billbee-Benutzer und API-Passwort eintragen. Das ERP holt dann alle Bestellungen, die noch über Billbee laufen. Rechnungen und Labels bleiben in dieser Phase in Billbee.
+2. **Archiv (Pflicht vor der Kündigung – Rechnungen 8 Jahre aufbewahren):**
+   ```
+   docker compose exec -T app python -m app.cli billbee-archiv --firma schulze --von 2015-01-01
+   docker compose exec -T app python -m app.cli billbee-pdfs --firma schulze --test
+   ```
+   Nach dem Test in Billbee prüfen, dass die Rechnung unverändert ist, dann ohne `--test` alle PDFs holen. Kontrolle im ERP unter „Billbee-Archiv“.
+3. **Artikel:** `docker compose exec -T app python -m app.cli billbee-artikel --firma schulze` (Preise bleiben unverändert; `--bestand` übernimmt die Bestände).
+4. Kanäle direkt anschließen (Amazon, OTTO, eBay, Shopware), Parallelbetrieb vergleichen, dann Billbee-Konto im ERP deaktivieren und Billbee kündigen.

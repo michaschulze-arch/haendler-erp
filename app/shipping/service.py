@@ -52,6 +52,9 @@ def create_label(cfg: Config, order_id: int, dhl_key: str | None = None,
         o = s.scalar(select(Order).options(selectinload(Order.items)).where(Order.id == order_id))
         if o.status != "neu":
             raise DhlError(f"{o.external_id}: Status ist „{o.status}“, Label nur für offene Bestellungen")
+        if o.channel == "billbee":
+            raise DhlError(f"{o.external_id}: kommt aus Billbee (Parallelbetrieb) – Label bitte noch in Billbee erstellen, "
+                           "sonst erfährt der Marktplatz die Sendungsnummer nicht")
         dhl_key = dhl_key or o.dhl_account
         product = product or o.dhl_product
         dhl = next((d for d in cfg.dhl_accounts if d.key == dhl_key), None) if dhl_key \

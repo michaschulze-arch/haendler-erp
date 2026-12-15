@@ -315,3 +315,24 @@ class MailLog(Base):
     subject: Mapped[str] = mapped_column(String(300), default="")
     sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     error: Mapped[str] = mapped_column(Text, default="")
+
+
+class BillbeeArchive(Base):
+    """Unveränderliches Archiv der Billbee-Bestellungen und -Rechnungen (Aufbewahrungspflicht nach dem Wechsel)."""
+    __tablename__ = "billbee_archive"
+    billbee_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    company_id: Mapped[int] = mapped_column(Integer, index=True)
+    order_number: Mapped[str] = mapped_column(String(100), default="", index=True)
+    order_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    platform: Mapped[str] = mapped_column(String(50), default="")
+    shop: Mapped[str] = mapped_column(String(100), default="")
+    customer: Mapped[str] = mapped_column(String(200), default="", index=True)
+    total: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    state: Mapped[int] = mapped_column(Integer, default=0)
+    invoice_number: Mapped[str] = mapped_column(String(60), default="", index=True)
+    invoice_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    pdf_path: Mapped[str] = mapped_column(String(300), default="")
+    pdf_sha256: Mapped[str] = mapped_column(String(64), default="")
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+    archived_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

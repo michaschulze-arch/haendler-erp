@@ -43,6 +43,16 @@ def main(argv=None):
     p5.add_argument("--ersetzen", action="store_true", help="andere Artikel dieser Marken im Shop ausblenden")
     p5.add_argument("--speichern", action="store_true", help="ohne diesen Schalter wird nur angezeigt, nichts gespeichert")
     p5.add_argument("--json", default="", help="zusätzlich als Produktpaket-Datei speichern")
+    for name, hilfe in [("billbee-archiv", "Alle Billbee-Bestellungen ins Archiv (vor der Kündigung!)"),
+                        ("billbee-pdfs", "Rechnungs-PDFs der archivierten Billbee-Bestellungen holen"),
+                        ("billbee-artikel", "Artikel aus Billbee übernehmen (ohne Preise)")]:
+        p6 = sub.add_parser(name, help=hilfe)
+        p6.add_argument("--firma", required=True)
+        p6.add_argument("--von", default="2015-01-01", help="ab Datum JJJJ-MM-TT")
+        p6.add_argument("--bis", default="")
+        p6.add_argument("--test", action="store_true", help="nur eine Rechnung holen und prüfen")
+        p6.add_argument("--anzahl", type=int, default=0)
+        p6.add_argument("--bestand", action="store_true", help="Bestände aus Billbee übernehmen")
     a = ap.parse_args(argv)
 
     cfg = load_config()
@@ -66,6 +76,29 @@ def main(argv=None):
             res = importer.package_apply(s, company.id, products, laden.save_image, take_stock=a.bestand,
                                          log=lambda m: print(m, flush=True))
         print(f"Fertig: {res['created']} neu, {res['updated']} aktualisiert, {res['images']} Bilder gespeichert.")
+
+    elif a.cmd.startswith("billbee-"):
+        from . import billbee_archiv as bb
+        from .connectors.billbee import BillbeeApi
+        acc = next((x for x in cfg.accounts if x.channel == "billbee" and x.company == a.firma), None)
+        if not acc:
+            sys.exit("Kein Billbee-Konto für diese Firma – erst im ERP unter Einstellungen → Verkaufskanäle anlegen.")
+        api = BillbeeApi(acc.credentials)
+        with SessionLocal() as s:
+            company = s.scalar(select(Company).where(Company.key == a.firma))
+            log = lambda m: print(m, flush=True)  # noqa: E731
+            if a.cmd == "billbee-archiv":
+                print(f"Hole alle Bestellungen ab {a.von} … (Billbee erlaubt 2 Anfragen/Sekunde – das dauert)")
+                res = bb.archive_orders(api, s, company.id, a.von, a.bis, log)
+                print(f"Fertig: {res['neu']} Bestellungen neu archiviert, {res['vorhanden']} waren schon da.")
+            elif a.cmd == "billbee-pdfs":
+                res = bb.archive_pdfs(api, s, company.id, a.anzahl, a.test, log)
+                print(f"Fertig: {res['pdfs']} Rechnungs-PDFs gespeichert, {res['fehler']} Fehler, {res['offen']} offen.")
+                if a.test:
+                    print("Test: Bitte die Rechnung in Billbee prüfen (Nummer unverändert?), dann ohne --test starten.")
+            else:
+                res = bb.import_products(api, s, company.id, a.bestand, log)
+                print(f"Fertig: {res['neu']} Artikel neu, {res['vorhanden']} vorhandene ergänzt (Preise unverändert).")
 
     elif a.cmd == "shop-import":
         from collections import Counter

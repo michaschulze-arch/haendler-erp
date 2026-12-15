@@ -111,7 +111,7 @@ def load_config(path: str = CONFIG_PATH) -> Config:
                 key=a["key"], company=c["key"], channel=a["channel"],
                 name=a.get("name", a["key"]), active=a.get("active", True),
                 credentials=a.get("credentials", {}), dhl=a.get("dhl"),
-                invoices=a.get("invoices", a["channel"] != "otto"),
+                invoices=a.get("invoices", a["channel"] not in ("otto", "billbee")) and a["channel"] != "billbee",
                 stock_sync=str(a.get("stock_sync", "aus")).lower(),
                 stock_buffer=int(a.get("stock_buffer", 0)),
                 invoice_delivery=a.get("invoice_delivery",

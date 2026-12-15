@@ -1220,6 +1220,39 @@ def stock_sync_send(konto: str = Form(...), bestaetigt: str = Form(""), alle: st
 
 # ---------------- Buchhaltung ----------------
 
+@app.get("/billbee-archiv", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def billbee_archive_page(request: Request, q: str = "", jahr: str = "", page: int = 1):
+    from .models import BillbeeArchive as BA
+    with SessionLocal() as s:
+        stmt = select(BA)
+        if q:
+            like = f"%{q}%"
+            stmt = stmt.where(BA.order_number.ilike(like) | BA.invoice_number.ilike(like) | BA.customer.ilike(like))
+        if jahr.isdigit():
+            stmt = stmt.where(BA.order_date >= datetime(int(jahr), 1, 1), BA.order_date < datetime(int(jahr) + 1, 1, 1))
+        total = s.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        rows = s.scalars(stmt.order_by(BA.order_date.desc()).offset((page - 1) * 100).limit(100)).all()
+        stats = {"alle": s.scalar(select(func.count()).select_from(BA)) or 0,
+                 "rechnungen": s.scalar(select(func.count()).select_from(BA).where(BA.invoice_number != "")) or 0,
+                 "pdfs": s.scalar(select(func.count()).select_from(BA).where(BA.pdf_path != "")) or 0,
+                 "erste": s.scalar(select(func.min(BA.order_date))), "letzte": s.scalar(select(func.max(BA.order_date)))}
+    return render(request, "billbee_archiv.html", rows=rows, total=total, q=q, jahr=jahr, page=page, stats=stats)
+
+
+@app.get("/billbee-archiv/{bid}.pdf", dependencies=[Depends(auth)])
+def billbee_archive_pdf(bid: str):
+    from .models import BillbeeArchive as BA
+    with SessionLocal() as s:
+        row = s.get(BA, bid)
+    if not row or not row.pdf_path or not Path(row.pdf_path).exists():
+        raise HTTPException(404)
+    data = Path(row.pdf_path).read_bytes()
+    if hashlib.sha256(data).hexdigest() != row.pdf_sha256:
+        raise HTTPException(500, "Prüfsumme stimmt nicht – Datei wurde verändert!")
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{row.invoice_number}.pdf"'})
+
+
 @app.get("/buchhaltung", response_class=HTMLResponse, dependencies=[Depends(auth)])
 def accounting_page(request: Request, company: str = "", monat: str = "", msg: str = ""):
     if not monat:
@@ -1531,7 +1564,7 @@ async def account_save(request: Request):
             creds[name] = val
     data = {"key": key, "company": f["company"], "channel": channel, "name": (f.get("name") or "").strip() or f"{cls.title} {key}",
             "active": f.get("active") == "ja", "credentials": creds, "dhl": f.get("dhl") or None,
-            "invoices": f.get("invoices") == "ja", "invoice_delivery": f.get("invoice_delivery", "keine"),
+            "invoices": f.get("invoices") == "ja" and channel != "billbee", "invoice_delivery": f.get("invoice_delivery", "keine"),
             "stock_sync": f.get("stock_sync", "aus"), "stock_buffer": int(f.get("stock_buffer") or 0)}
     with SessionLocal() as s:
         einst.put(cfg, s, f"konto:{key}", data)
