@@ -38,4 +38,5 @@
   </a>
   {% else %}<p class="muted">{{ 'Keine passenden Socken gefunden – bitte Filter ändern.' if active and (active.q or active.farbe or active.groesse) else 'Hier erscheinen bald unsere Produkte.' }}</p>{% endfor %}
 </div>
+{% if seo_body and not noindex %}<section class="seo-text">{{ clean_html(seo_body)|safe }}</section>{% endif %}
 {% endblock %}

@@ -158,6 +158,21 @@
   </form>
 </div>
 <div class="card">
+  <h3>Texte für Kategorie- und Markenseiten ({{ sh.name }})</h3>
+  <p class="muted">Einleitung steht oben auf der Seite, der Text unter den Produkten (für Google). HTML wie &lt;h2&gt;, &lt;p&gt;, &lt;ul&gt; ist erlaubt.</p>
+  {% for r in seo_pages.get(sh.key, []) %}
+  <details style="border-top:1px solid #eee;padding:8px 0">
+    <summary>{{ 'Kategorie' if r.kind == 'kategorie' else 'Marke' }}: <strong>{{ r.name }}</strong> {% if r.text %}<span class="badge b-versendet">Text vorhanden</span>{% else %}<span class="badge b-storniert">fehlt</span>{% endif %}</summary>
+    <form method="post" action="/einstellungen/kategorietext" style="display:grid;gap:8px;margin-top:8px">
+      <input type="hidden" name="shop" value="{{ sh.key }}"><input type="hidden" name="slug" value="{{ r.slug }}">
+      <label>Einleitung (1–2 Sätze)<input name="intro" value="{{ r.intro }}" maxlength="200"></label>
+      <label>Text unter den Produkten<textarea name="text" rows="8">{{ r.text }}</textarea></label>
+      <div><button>Speichern</button> <a href="/shop/{{ sh.key }}/{{ r.slug|replace('kategorie-', 'kategorie/', 1)|replace('marke-', 'marke/', 1) }}" target="_blank">Seite ansehen</a></div>
+    </form>
+  </details>
+  {% else %}<p class="muted">Noch keine Produkte im Shop.</p>{% endfor %}
+</div>
+<div class="card">
   <h3>Neue Produkttexte einspielen ({{ sh.name }})</h3>
   <p class="muted">JSON-Datei mit neuen Titeln, Beschreibungen, Bullet Points, Bild-Alttexten und Regeln (z. B. „Größe 51-53 nur in Schwarz“). Bilder bekommen dabei sprechende Dateinamen.</p>
   <form method="post" action="/einstellungen/texte" enctype="multipart/form-data" style="display:flex;gap:10px;flex-wrap:wrap">

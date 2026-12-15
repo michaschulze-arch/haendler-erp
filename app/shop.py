@@ -308,7 +308,14 @@ def home(request: Request, key: str):
                   noindex=filtering)
 
 
-def _landing(request, key: str, heading: str, intro: str, pick, preset: dict):
+def seo_text(sh, kind: str, slug: str):
+    """Eigener Text für eine Kategorie- oder Markenseite (im Admin pflegbar): title = Einleitung, body = Text unten."""
+    with SessionLocal() as s:
+        pg = s.get(ShopPage, (sh.key, f"{kind}-{slug}"))
+        return {"intro": pg.title, "body": pg.body} if pg and (pg.title or pg.body) else None
+
+
+def _landing(request, key: str, heading: str, intro: str, pick, preset: dict, text=None):
     """Eigene, von Google auffindbare Seite je Marke, Größe und Stückzahl."""
     sh = shop_by_key(key)
     with SessionLocal() as s:
@@ -321,8 +328,10 @@ def _landing(request, key: str, heading: str, intro: str, pick, preset: dict):
     for k, v in preset.items():
         active[k] = active[k] or v
     filtering = any(request.query_params.get(k) for k in ("q", "farbe", "groesse", "marke", "paar", "kategorie"))
+    intro = (text or {}).get("intro") or intro
     return render(request, sh, "home.html", items=items, start=None, title=f"{heading} – {sh.name}", heading=heading,
-                  intro=intro, facets=facets, active=active, noindex=filtering, description=intro[:160],
+                  intro=intro, seo_body=(text or {}).get("body", ""), facets=facets, active=active, noindex=filtering,
+                  description=intro[:160],
                   canonical=str(request.url).split("?")[0])
 
 
@@ -332,7 +341,7 @@ def brand_page(request: Request, key: str, marke: str):
     if not name:
         raise HTTPException(404)
     return _landing(request, key, f"{name} Socken", f"Alle Socken und Strümpfe von {name} – nach Größe, Farbe und Packgröße filtern.",
-                    lambda i: i["brand"] == name, {})
+                    lambda i: i["brand"] == name, {}, seo_text(shop_by_key(key), "marke", marke))
 
 
 @router.get("/shop/{key}/groesse/{groesse}", response_class=HTMLResponse)
@@ -377,8 +386,10 @@ def category(request: Request, key: str, group: str):
     active["kategorie"] = group
     name = cat_items[0]["group"]
     filtering = any(request.query_params.get(k) for k in ("q", "farbe", "groesse", "marke", "paar"))
+    txt = seo_text(sh, "kategorie", group) or {}
     return render(request, sh, "home.html", items=items, start=None, title=f"{name} – {sh.name}", heading=name,
-                  intro=f"{name} in allen Größen und Farben – einzeln oder im Vorteilspack.", facets=facets, active=active,
+                  intro=txt.get("intro") or f"{name} in allen Größen und Farben – einzeln oder im Vorteilspack.",
+                  seo_body=txt.get("body", ""), facets=facets, active=active,
                   heading_is_cat=True, noindex=filtering, description=f"{name} kaufen bei {sh.name}: alle Größen, Farben und Packgrößen.",
                   canonical=str(request.url).split("?")[0])
 
@@ -875,7 +886,7 @@ def seo_image_url(url: str, name: str, n: int) -> str:
     return f"/media/{h}/{slugify(name)[:70]}{'-' + str(n) if n > 1 else ''}.{ext}"
 
 
-def apply_texts(s, company_id: int, data: dict) -> dict:
+def apply_texts(s, company_id: int, data: dict, shop_key: str = "") -> dict:
     """Neue Texte je Produkt (über den alten Handle/Slug zugeordnet) und Regeln für Varianten."""
     products = s.scalars(select(Product).where(Product.company_id == company_id)).all()
     by_group: dict[str, list[Product]] = {}
@@ -916,5 +927,14 @@ def apply_texts(s, company_id: int, data: dict) -> dict:
                 if p.shop_visible:
                     hidden += 1
                 p.shop_visible = False
+    seiten = 0
+    if shop_key:
+        for kind, key in (("kategorie", "kategorien"), ("marke", "marken")):
+            for name, t in (data.get(key) or {}).items():
+                slug = f"{kind}-{slugify(name)}"[:100]
+                pg = s.get(ShopPage, (shop_key, slug)) or ShopPage(shop_key=shop_key, slug=slug)
+                pg.title, pg.body = (t.get("intro") or "")[:200], t.get("text") or ""
+                s.merge(pg)
+                seiten += 1
     s.commit()
-    return {"products": done, "hidden": hidden}
+    return {"products": done, "hidden": hidden, "pages": seiten}

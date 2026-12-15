@@ -108,7 +108,7 @@ def main(argv=None):
             company = s.scalar(select(Company).where(Company.key == a.firma))
             if not company:
                 sys.exit(f"Firma '{a.firma}' nicht in config.yaml")
-            res = laden.apply_texts(s, company.id, data)
+            res = laden.apply_texts(s, company.id, data, (cfg.shops[0].key if cfg.shops else ""))
         print(f"Fertig: {res['products']} Produkte mit neuen Texten, {res['hidden']} Varianten ausgeblendet.")
 
     elif a.cmd == "seite":

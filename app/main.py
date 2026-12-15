@@ -1071,7 +1071,26 @@ def settings_page(request: Request, tab: str = "kanaele", msg: str = ""):
     with SessionLocal() as s:
         ebay_del_count = s.scalar(select(func.count()).select_from(EbayKontoloeschung)) or 0
     ebay_del = {"ready": all(ebay_loeschung.env()), "endpoint": ebay_loeschung.env()[1]}
+    seo_pages = {}
+    if tab == "shop":
+        from . import shop as laden
+        with SessionLocal() as s:
+            for sh in cfg.shops:
+                company = s.scalar(select(Company).where(Company.key == sh.company))
+                if not company:
+                    continue
+                items = laden.group_products(laden.visible_products(s, sh), {})
+                names = [("kategorie", g) for g in sorted({i["group"] for i in items if i["group"]})] + \
+                        [("marke", b) for b in sorted({i["brand"] for i in items if i["brand"]})]
+                rows = []
+                for kind, name in names:
+                    slug = f"{kind}-{laden.slugify(name)}"[:100]
+                    pg = s.get(ShopPage, (sh.key, slug))
+                    rows.append({"kind": kind, "name": name, "slug": slug, "intro": pg.title if pg else "",
+                                 "text": pg.body if pg else ""})
+                seo_pages[sh.key] = rows
     return render(request, "einstellungen.html", tab=tab, msg=msg, channels=channels, accounts=accounts,
+                  seo_pages=seo_pages,
                   ebay_del=ebay_del, ebay_del_count=ebay_del_count,
                   states=_sync_states(), companies=cfg.companies, dhl=cfg.dhl_accounts, shops=cfg.shops,
                   firma=firma, clean=einst.clean, products=PRODUCTS, product_keys=PRODUCT_KEYS,
@@ -1228,6 +1247,21 @@ async def shop_settings_save(request: Request):
     return RedirectResponse("/einstellungen?tab=shop&msg=" + quote("Gespeichert"), 303)
 
 
+@app.post("/einstellungen/kategorietext", dependencies=[Depends(auth)])
+async def category_text_save(request: Request):
+    f = await request.form()
+    sh = next((x for x in cfg.shops if x.key == f.get("shop")), None)
+    slug = f.get("slug", "")
+    if not sh or not re.fullmatch(r"(kategorie|marke)-[a-z0-9-]{1,90}", slug):
+        raise HTTPException(404)
+    with SessionLocal() as s:
+        pg = s.get(ShopPage, (sh.key, slug)) or ShopPage(shop_key=sh.key, slug=slug)
+        pg.title, pg.body = (f.get("intro") or "").strip()[:200], f.get("text") or ""
+        s.merge(pg)
+        s.commit()
+    return RedirectResponse("/einstellungen?tab=shop&msg=" + quote("Text gespeichert"), 303)
+
+
 @app.post("/einstellungen/texte", dependencies=[Depends(auth)])
 async def shop_texts_upload(request: Request):
     from . import shop as laden
@@ -1241,8 +1275,8 @@ async def shop_texts_upload(request: Request):
         return RedirectResponse("/einstellungen?tab=shop&msg=" + quote("Fehler: keine gültige JSON-Datei"), 303)
     with SessionLocal() as s:
         company = s.scalar(select(Company).where(Company.key == sh.company))
-        res = laden.apply_texts(s, company.id, data)
-    msg = f"{res['products']} Produkte mit neuen Texten, {res['hidden']} Varianten ausgeblendet"
+        res = laden.apply_texts(s, company.id, data, sh.key)
+    msg = f"{res['products']} Produkte mit neuen Texten, {res['pages']} Kategorie-/Markentexte, {res['hidden']} Varianten ausgeblendet"
     return RedirectResponse("/einstellungen?tab=shop&msg=" + quote(msg), 303)
 
 

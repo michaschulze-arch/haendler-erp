@@ -256,6 +256,10 @@ def package_apply(s, company_id: int, products: list[dict], save_image, take_sto
     return {"created": created, "updated": updated, "images": images_ok}
 
 
+TYPE_ALIASES = {"socken und boxershorts set": "Socken & Boxershorts Set", "abs babysocken": "ABS-Babysocken",
+                "abs-babysocken": "ABS-Babysocken"}
+
+
 def fetch_shopify_public(base_url: str, collection: str = "", vendors: list[str] | None = None) -> list[dict]:
     """Liest alle Produkte eines Shopify-Shops über die öffentliche Adresse /products.json (kein Zugang nötig)
     und wandelt sie in das Produktpaket-Format um."""
@@ -288,7 +292,7 @@ def fetch_shopify_public(base_url: str, collection: str = "", vendors: list[str]
                                      "weight_g": int(v.get("grams") or 0), "selectedOptions": sel,
                                      "available": v.get("available", True)})
                 out.append({"title": p.get("title", ""), "handle": p.get("handle", ""), "vendor": p.get("vendor", ""),
-                            "productType": p.get("product_type", ""), "tags": p.get("tags") if isinstance(p.get("tags"), list)
+                            "productType": TYPE_ALIASES.get((p.get("product_type") or "").strip().lower(), p.get("product_type") or ""), "tags": p.get("tags") if isinstance(p.get("tags"), list)
                             else [t.strip() for t in (p.get("tags") or "").split(",") if t.strip()],
                             "descriptionHtml": p.get("body_html") or "", "seo": {},
                             "options": [{"name": n, "values": [re.sub(r"(\d)\s*-\s*(\d)", r"\1-\2", str(x)) for x in o.get("values", [])]} for n, o in zip(names, p.get("options") or [])],
