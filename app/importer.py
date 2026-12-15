@@ -195,7 +195,8 @@ def package_apply(s, company_id: int, products: list[dict], save_image, take_sto
                 except Exception:
                     imgs.append({"url": url, "alt": m.get("alt") or "", "id": ""})
             seo = prod.get("seo") or {}
-            content = {"title": prod.get("title", ""), "bullets": [], "description": prod.get("descriptionHtml") or "",
+            content = {"title": prod.get("title", ""), "bullets": [b for b in (prod.get("bullets") or []) if b],
+                       "description": prod.get("descriptionHtml") or "",
                        "keywords": ", ".join(prod.get("tags") or []), "seo_title": seo.get("title") or "",
                        "seo_description": seo.get("description") or "", "images": imgs}
             parent = variants[0]["sku"] if len(variants) > 1 else ""
@@ -216,6 +217,10 @@ def package_apply(s, company_id: int, products: list[dict], save_image, take_sto
                 p.variant_label = " / ".join(opts) if opts else ("" if v.get("title") == "Default Title" else v.get("title", ""))
                 p.content = content
                 p.shop_visible = True
+                if v.get("barcode"):
+                    p.ean = str(v["barcode"])[:20]
+                if v.get("weight_g"):
+                    p.weight_g = int(v["weight_g"])
                 if i == 0 and prod.get("handle"):
                     p.slug = prod["handle"]
                 if take_stock and v.get("inventoryQuantity") is not None:
