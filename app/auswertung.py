@@ -17,28 +17,42 @@ SKIP_STATES = {6, 8}  # Billbee: gelöscht, storniert
 def rebuild_from_archive(s, company_id: int, log=print) -> int:
     """Billbee-Archiv → sales_lines (einmalig bzw. nach neuem Archiv-Lauf). Storno/gelöscht wird ausgelassen."""
     s.execute(delete(SalesLine).where(SalesLine.company_id == company_id, SalesLine.source == "billbee"))
-    n, batch = 0, []
-    q = select(BillbeeArchive).where(BillbeeArchive.company_id == company_id).execution_options(yield_per=500)
-    for row in s.scalars(q):
-        if row.state in SKIP_STATES or not row.order_date:
-            continue
-        for it in (row.raw or {}).get("OrderItems") or []:
-            if it.get("IsCoupon"):
-                continue
-            p = it.get("Product") or {}
-            batch.append(SalesLine(company_id=company_id, day=row.order_date, source="billbee", order_ref=row.order_number,
-                                   platform=row.platform or "", sku=(p.get("SKU") or it.get("InvoiceSKU") or "")[:100],
-                                   ean=str(p.get("EAN") or "")[:20], title=(p.get("Title") or "")[:300],
-                                   qty=int(float(it.get("Quantity") or 0)), gross=float(it.get("TotalPrice") or 0)))
-            n += 1
-        if len(batch) >= 5000:
+    s.commit()
+    n, batch, last_id = 0, [], ""
+    # Seitenweise nach id lesen statt mit Server-Cursor: ein commit() mitten im Lesen schließt den Cursor
+    # ("named cursor isn't valid anymore"). So bleibt nie ein Cursor über einen commit hinweg offen.
+    while True:
+        rows = s.scalars(select(BillbeeArchive).where(BillbeeArchive.company_id == company_id, BillbeeArchive.billbee_id > last_id)
+                         .order_by(BillbeeArchive.billbee_id).limit(500)).all()
+        if not rows:
+            break
+        last_id = rows[-1].billbee_id
+        for row in rows:
+            _archive_row(row, company_id, batch)
+        s.expunge_all()  # gelesene Archivzeilen (mit großem JSON) nicht im Speicher halten
+        n_new = len(batch)
+        if n_new >= 5000:
             s.add_all(batch)
             s.commit()
+            n += n_new
             batch = []
             log(f"  {n} Positionen …")
     s.add_all(batch)
     s.commit()
-    return n
+    return n + len(batch)
+
+
+def _archive_row(row, company_id, batch):
+    if row.state in SKIP_STATES or not row.order_date:
+        return
+    for it in (row.raw or {}).get("OrderItems") or []:
+        if it.get("IsCoupon"):
+            continue
+        p = it.get("Product") or {}
+        batch.append(SalesLine(company_id=company_id, day=row.order_date, source="billbee", order_ref=row.order_number,
+                               platform=row.platform or "", sku=(p.get("SKU") or it.get("InvoiceSKU") or "")[:100],
+                               ean=str(p.get("EAN") or "")[:20], title=(p.get("Title") or "")[:300],
+                               qty=int(float(it.get("Quantity") or 0)), gross=float(it.get("TotalPrice") or 0)))
 
 
 def refresh_from_orders(s, days: int = 120) -> int:

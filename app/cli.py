@@ -81,7 +81,8 @@ def main(argv=None):
     elif a.cmd == "auswertung-aufbauen":
         from . import auswertung as A
         with SessionLocal() as s:
-            n = sum(A.rebuild_from_archive(s, c.id, log=lambda m: print(m, flush=True)) for c in s.scalars(select(Company)))
+            company_ids = [c.id for c in s.scalars(select(Company)).all()]
+            n = sum(A.rebuild_from_archive(s, cid, log=lambda m: print(m, flush=True)) for cid in company_ids)
             n2 = A.refresh_from_orders(s, days=3650)
         print(f"Fertig: {n} Positionen aus dem Billbee-Archiv, {n2} aus ERP-Bestellungen.")
 
