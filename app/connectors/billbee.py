@@ -43,7 +43,8 @@ class BillbeeApi:
             if r.status_code == 429 or r.status_code >= 500:
                 time.sleep(min(60, 2 ** attempt * 2))
                 continue
-            r.raise_for_status()
+            if r.status_code >= 400:  # Billbee nennt den Grund im Text – mit ausgeben
+                raise RuntimeError(f"Billbee HTTP {r.status_code}: {r.text[:400]}")
             j = r.json()
             if isinstance(j, dict) and j.get("ErrorCode"):
                 raise RuntimeError(f"Billbee: {j.get('ErrorMessage')} (Code {j.get('ErrorCode')})")

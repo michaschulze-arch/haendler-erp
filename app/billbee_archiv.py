@@ -65,19 +65,20 @@ def fetch_invoice_pdf(api: BillbeeApi, row: BillbeeArchive) -> tuple[bytes, str]
 def archive_pdfs(api: BillbeeApi, s, company_id: int, limit: int = 0, test: bool = False, log=print) -> dict:
     """Rechnungs-PDFs für archivierte Bestellungen mit Rechnungsnummer holen.
     Sicherung: Liefert Billbee eine ANDERE Rechnungsnummer zurück, wird sofort abgebrochen."""
+    # neueste zuerst: aktuelle Rechnungen sind sicher abrufbar, sehr alte evtl. nicht mehr
     rows = s.scalars(select(BillbeeArchive).where(BillbeeArchive.company_id == company_id,
                                                   BillbeeArchive.invoice_number != "", BillbeeArchive.pdf_path == "")
-                     .order_by(BillbeeArchive.order_date)).all()
+                     .order_by(BillbeeArchive.order_date.desc())).all()
     if test or limit:
-        rows = rows[:1 if test else limit]
+        rows = rows[:3 if test else limit]
     ok = fehler = 0
     for row in rows:
         try:
             pdf, nr = fetch_invoice_pdf(api, row)
         except Exception as e:  # noqa: BLE001
             fehler += 1
-            log(f"  {row.order_number}: {e}")
-            if fehler >= 20:
+            log(f"  {row.order_number} (Rechnung {row.invoice_number}, {row.order_date:%d.%m.%Y}): {e}")
+            if fehler >= 20 and ok == 0:
                 log("  Zu viele Fehler – abgebrochen.")
                 break
             continue
@@ -97,6 +98,8 @@ def archive_pdfs(api: BillbeeApi, s, company_id: int, limit: int = 0, test: bool
             os.chmod(path, 0o444)  # schreibgeschützt
         row.pdf_path, row.pdf_sha256 = str(path), hashlib.sha256(pdf).hexdigest()
         ok += 1
+        if test:
+            log(f"  OK: {row.order_number} → Rechnung {row.invoice_number} ({row.order_date:%d.%m.%Y}) gespeichert")
         if ok % 100 == 0:
             s.commit()
             log(f"  {ok} PDFs gespeichert …")
