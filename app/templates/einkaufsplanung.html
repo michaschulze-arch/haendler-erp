@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Einkaufsplanung{% endblock %}
+{% block content %}
+<h1>Einkaufsplanung</h1>
+{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
+<p class="muted">Bedarf = Ø Tagesverkauf der letzten 90 Tage × Saisonfaktor (wie lief derselbe Zeitraum im Vorjahr) × (Lieferzeit + gewünschte Reichweite).
+  Vorschlag = Bedarf + Mindestbestand − Bestand − bereits bestellt, aufgerundet auf die Nachbestellmenge (sonst 10er-Schritte).
+  Es wird nichts automatisch bestellt: „Als Entwurf anlegen“ erstellt nur einen Bestellentwurf, den du im Einkauf prüfst und selbst sendest.</p>
+<form class="filters" method="get">
+  <select name="lieferant" onchange="this.form.submit()"><option value="0">Alle Lieferanten</option>
+    {% for s in suppliers %}<option value="{{ s.id }}" {{ 'selected' if f.lieferant == s.id }}>{{ s.name }} ({{ s.lead_time_days }} Tage)</option>{% endfor %}</select>
+  <select name="marke" onchange="this.form.submit()"><option value="">Alle Marken</option>
+    {% for b in brands %}<option {{ 'selected' if f.marke == b }}>{{ b }}</option>{% endfor %}</select>
+  <label>Reichweite nach Lieferung <input name="reichweite" type="number" value="{{ f.reichweite }}" style="width:70px"> Tage</label>
+  <label>Lieferzeit <input name="lieferzeit" value="{{ f.lieferzeit }}" placeholder="wie Lieferant" style="width:90px"> Tage</label>
+  <label class="check"><input type="checkbox" name="nur_vorschlag" value="ja" {{ 'checked' if f.nur_vorschlag }}> nur mit Vorschlag</label>
+  <button class="btn-light">Berechnen</button>
+</form>
+{% if not suppliers %}<div class="card">Noch kein Lieferant angelegt – unter <a href="/lieferanten">Lieferanten</a> z. B. „Atut Socks“ mit Lieferzeit anlegen.</div>{% endif %}
+<details class="card"><summary>Artikel einer Marke einem Lieferanten zuordnen (z. B. Max Lindner → Atut)</summary>
+  <form method="post" action="/einkaufsplanung/zuordnen" class="form-grid" style="margin-top:8px">
+    <select name="marke">{% for b in brands %}<option>{{ b }}</option>{% endfor %}</select>
+    <select name="lieferant">{% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+    <button>Zuordnen</button></form></details>
+<form method="post" action="/einkaufsplanung/entwurf">
+<input type="hidden" name="lieferant" value="{{ f.lieferant }}">
+<div class="table-wrap"><table>
+  <tr><th>Artikel</th><th class="num">Bestand</th><th class="num">bestellt</th><th class="num">30 T</th><th class="num">90 T</th><th class="num">12 Mon.</th>
+    <th class="num">Ø/Tag</th><th class="num">Saison</th><th class="num">Reicht</th><th class="num">Bedarf</th><th class="num">Vorschlag</th></tr>
+  {% for r in rows %}
+  <tr><td><strong>{{ r.sku }}</strong><br><span class="muted">{{ r.titel[:70] }}{% if r.lieferant %} · {{ r.lieferant }}{% endif %}</span></td>
+    <td class="num">{{ r.bestand }}</td><td class="num">{{ r.bestellt or '' }}</td><td class="num">{{ r.v30 }}</td><td class="num">{{ r.v90 }}</td><td class="num">{{ r.v365 }}</td>
+    <td class="num">{{ r.tag }}</td><td class="num">{{ r.saison }}</td>
+    <td class="num" style="{{ 'color:#cf222e;font-weight:700' if r.reichweite is not none and r.reichweite < r.lieferzeit }}">{{ (r.reichweite ~ ' T') if r.reichweite is not none else '–' }}</td>
+    <td class="num">{{ r.bedarf }}</td>
+    <td class="num"><input name="q_{{ r.id }}" type="number" min="0" value="{{ r.vorschlag }}" style="width:80px"></td></tr>
+  {% else %}<tr><td colspan="11" class="muted">Keine Artikel für diese Auswahl.</td></tr>{% endfor %}
+</table></div>
+<p><strong>Summe Vorschlag: {{ summe }} Stück</strong>
+  {% if f.lieferant %}<button>Als Bestellentwurf anlegen</button>{% else %}<span class="muted"> – zum Anlegen oben einen Lieferanten wählen</span>{% endif %}</p>
+</form>
+<p class="muted">Rot = reicht nicht bis zur nächsten Lieferung. Saisonfaktor über 1: im Vorjahr lief der kommende Zeitraum stärker als im Durchschnitt (z. B. Wintersocken im Herbst).</p>
+{% endblock %}

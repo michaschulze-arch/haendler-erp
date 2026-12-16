@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Auswertungen{% endblock %}
+{% macro eur(v) %}{{ '{:,.2f}'.format(v).replace(',', 'X').replace('.', ',').replace('X', '.') }} €{% endmacro %}
+{% macro delta(a, b) %}{% if b %}{% set d = (a - b) / b * 100 %}<span style="color:{{ '#1a7f37' if d >= 0 else '#cf222e' }}">{{ '+' if d >= 0 }}{{ '%.0f'|format(d) }} %</span>{% else %}<span class="muted">–</span>{% endif %}{% endmacro %}
+{% block content %}
+<h1>Auswertungen</h1>
+{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
+{% if not n_lines %}
+<div class="card"><strong>Noch keine Daten.</strong> Einmal aus dem Billbee-Archiv aufbauen (dauert bei 85.000 Bestellungen ein paar Minuten):
+  <form method="post" action="/auswertungen/aufbauen" style="margin-top:8px"><button>Auswertung jetzt aufbauen</button></form></div>
+{% endif %}
+<form class="filters" method="get">
+  <select name="zeitraum" onchange="this.form.submit()">
+    {% for k, v in [("30","Letzte 30 Tage"),("monat","Dieser Monat"),("vormonat","Letzter Monat"),("jahr","Dieses Jahr"),("vorjahr","Letztes Jahr"),("365","Letzte 12 Monate")] %}
+    <option value="{{ k }}" {{ 'selected' if f.zeitraum == k }}>{{ v }}</option>{% endfor %}</select>
+  <input type="date" name="von" value="{{ f.von }}"> – <input type="date" name="bis" value="{{ f.bis }}">
+  <select name="kanal" onchange="this.form.submit()"><option value="">Alle Kanäle</option>
+    {% for k in kanaele %}<option {{ 'selected' if f.kanal == k }}>{{ k }}</option>{% endfor %}</select>
+  <input name="marke" value="{{ f.marke }}" placeholder="Marke (z. B. Max Lindner)" style="width:180px">
+  <button class="btn-light">Anzeigen</button>
+</form>
+<p class="muted">{{ von_d.strftime('%d.%m.%Y') }} – {{ bis_d.strftime('%d.%m.%Y') }} · Umsätze brutto ohne Versandkosten, ohne stornierte Bestellungen.</p>
+<div class="grid">
+  <div class="card"><span class="muted">Umsatz</span><div style="font-size:26px;font-weight:700">{{ eur(k.umsatz) }}</div>
+    zum Zeitraum davor {{ delta(k.umsatz, k_prev.umsatz) }} · zum Vorjahr {{ delta(k.umsatz, ly.umsatz) }}</div>
+  <div class="card"><span class="muted">Bestellungen</span><div style="font-size:26px;font-weight:700">{{ '{:,}'.format(k.bestellungen).replace(',', '.') }}</div>
+    {{ delta(k.bestellungen, k_prev.bestellungen) }} · Vorjahr {{ delta(k.bestellungen, ly.bestellungen) }}</div>
+  <div class="card"><span class="muted">Verkaufte Artikel</span><div style="font-size:26px;font-weight:700">{{ '{:,}'.format(k.menge).replace(',', '.') }}</div>
+    {{ delta(k.menge, k_prev.menge) }} · Vorjahr {{ delta(k.menge, ly.menge) }}</div>
+  <div class="card"><span class="muted">Ø Warenkorb</span><div style="font-size:26px;font-weight:700">{{ eur(k.warenkorb) }}</div>
+    {{ delta(k.warenkorb, k_prev.warenkorb) }}</div>
+</div>
+<div class="card">
+  <strong>Umsatz je Monat (24 Monate)</strong>
+  {% set mx = (months|map(attribute='umsatz')|max) or 1 %}
+  <div style="display:flex;align-items:flex-end;gap:4px;height:180px;margin-top:12px">
+    {% for m in months %}<div title="{{ m.monat }}: {{ eur(m.umsatz) }} · {{ m.menge }} Artikel" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%">
+      <div style="background:var(--c,#1f6feb);border-radius:3px 3px 0 0;height:{{ (m.umsatz / mx * 100)|round(1) }}%"></div>
+      <div class="muted" style="font-size:10px;text-align:center;margin-top:3px">{{ m.monat[5:] }}{% if m.monat[5:] == '01' %}<br>{{ m.monat[:4] }}{% endif %}</div></div>{% endfor %}
+  </div>
+</div>
+<div class="card">
+  <strong>Umsatz je Kanal</strong>
+  <table><tr><th>Kanal</th><th class="num">Umsatz</th><th class="num">Anteil</th><th class="num">Bestellungen</th><th class="num">Artikel</th></tr>
+  {% for p in plat %}<tr><td><a href="?zeitraum={{ f.zeitraum }}&von={{ f.von }}&bis={{ f.bis }}&kanal={{ p.kanal|urlencode }}">{{ p.kanal }}</a></td>
+    <td class="num">{{ eur(p.umsatz) }}</td><td class="num">{{ '%.1f'|format(p.anteil) }} %</td><td class="num">{{ p.bestellungen }}</td><td class="num">{{ p.menge }}</td></tr>{% endfor %}</table>
+</div>
+<div class="card">
+  <strong>Artikel nach Umsatz</strong> · <a href="/auswertungen/artikel.csv?zeitraum={{ f.zeitraum }}&von={{ f.von }}&bis={{ f.bis }}&kanal={{ f.kanal|urlencode }}&marke={{ f.marke|urlencode }}">als CSV (Excel)</a> · <a href="/einkaufsplanung">→ Einkaufsplanung</a>
+  <div class="table-wrap"><table><tr><th>#</th><th>Artikel</th><th>Marke</th><th class="num">Menge</th><th class="num">Umsatz</th><th class="num">Anteil</th><th class="num">Bestand</th></tr>
+  {% for t in top %}<tr><td>{{ loop.index }}</td><td><strong>{{ t.sku }}</strong><br><span class="muted">{{ t.titel[:80] }}</span></td><td>{{ t.marke }}</td>
+    <td class="num">{{ t.menge }}</td><td class="num">{{ eur(t.umsatz) }}</td><td class="num">{{ '%.1f'|format(t.anteil) }} %</td>
+    <td class="num">{{ t.bestand if t.bestand is not none else '–' }}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">Keine Verkäufe im Zeitraum.</td></tr>{% endfor %}</table></div>
+  <p class="muted">Alte Billbee-Artikelnummern werden über die EAN den heutigen Artikeln zugeordnet. Ohne passende EAN steht die alte Nummer da.</p>
+</div>
+<form method="post" action="/auswertungen/aufbauen"><button class="btn-light">Auswertung komplett neu aufbauen</button></form>
+{% endblock %}

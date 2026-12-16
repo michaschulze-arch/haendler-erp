@@ -8,7 +8,8 @@ import io
 import json
 from decimal import Decimal
 import logging
-from datetime import datetime, timezone
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import secrets
 import threading
@@ -27,7 +28,7 @@ from .config import dhl_for_account, load_config
 from .db import SessionLocal, init_db
 from .connectors import CAPABILITY_LABELS, CONNECTORS, get_connector
 from .models import (Company, Invoice, Listing, Order, ShopPage, OrderItem, Product, PurchaseOrder, Supplier,
-                     SyncState, EbayKontoloeschung)
+                     SyncState, EbayKontoloeschung, PurchaseOrderItem, SalesLine)
 from . import content as inhalte
 from . import accounting as buchhaltung
 from . import importer
@@ -89,6 +90,11 @@ async def lifespan(app):
         einst.apply(cfg, s)  # Einstellungen aus der Oberfläche
     scheduler.add_job(run_sync, "interval", minutes=cfg.sync_interval_minutes,
                       id="sync", max_instances=1, coalesce=True)
+    def refresh_stats():
+        from . import auswertung
+        with SessionLocal() as s:
+            auswertung.refresh_from_orders(s)
+    scheduler.add_job(refresh_stats, "interval", minutes=60, id="auswertung", max_instances=1, coalesce=True)
     scheduler.start()
     def first_run():
         run_sync()
@@ -1219,6 +1225,135 @@ def stock_sync_send(konto: str = Form(...), bestaetigt: str = Form(""), alle: st
 
 
 # ---------------- Buchhaltung ----------------
+
+def _period(zeitraum: str, von: str, bis: str):
+    now = datetime.utcnow()
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if von and bis:
+        a, b = datetime.fromisoformat(von), datetime.fromisoformat(bis) + timedelta(days=1)
+    elif zeitraum == "monat":
+        a, b = today.replace(day=1), today + timedelta(days=1)
+    elif zeitraum == "vormonat":
+        b = today.replace(day=1)
+        a = (b - timedelta(days=1)).replace(day=1)
+    elif zeitraum == "jahr":
+        a, b = today.replace(month=1, day=1), today + timedelta(days=1)
+    elif zeitraum == "vorjahr":
+        a, b = today.replace(year=today.year - 1, month=1, day=1), today.replace(month=1, day=1)
+    elif zeitraum == "365":
+        a, b = today - timedelta(days=365), today + timedelta(days=1)
+    else:  # 30 Tage
+        a, b = today - timedelta(days=30), today + timedelta(days=1)
+    span = b - a
+    return a, b, a - span, a  # Zeitraum und Vergleichszeitraum davor
+
+
+@app.get("/auswertungen", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def stats_page(request: Request, zeitraum: str = "30", von: str = "", bis: str = "", kanal: str = "", marke: str = "",
+               firma: str = "", msg: str = ""):
+    from . import auswertung as A
+    a, b, pa, pb = _period(zeitraum, von, bis)
+    with SessionLocal() as s:
+        comp = s.scalar(select(Company).where(Company.key == firma)) if firma else None
+        cid = comp.id if comp else None
+        k, k_prev = A.kpis(s, a, b, cid, kanal), A.kpis(s, pa, pb, cid, kanal)
+        ly = A.kpis(s, a.replace(year=a.year - 1), b.replace(year=b.year - 1), cid, kanal)
+        months = A.monthly(s, 24, cid, kanal)
+        plat = A.by_platform(s, a, b, cid)
+        top = A.top_articles(s, a, b, cid, kanal, 100, marke)
+        kanaele = [p for (p,) in s.execute(select(SalesLine.platform).distinct()).all() if p]
+        n_lines = s.scalar(select(func.count()).select_from(SalesLine)) or 0
+        companies = s.scalars(select(Company).order_by(Company.name)).all()
+    return render(request, "auswertungen.html", k=k, k_prev=k_prev, ly=ly, months=months, plat=plat, top=top,
+                  kanaele=sorted(kanaele), n_lines=n_lines, companies=companies, msg=msg,
+                  f={"zeitraum": zeitraum, "von": von, "bis": bis, "kanal": kanal, "marke": marke, "firma": firma},
+                  von_d=a, bis_d=b - timedelta(days=1))
+
+
+@app.get("/auswertungen/artikel.csv", dependencies=[Depends(auth)])
+def stats_csv(zeitraum: str = "30", von: str = "", bis: str = "", kanal: str = "", marke: str = ""):
+    from . import auswertung as A
+    a, b, _, _ = _period(zeitraum, von, bis)
+    with SessionLocal() as s:
+        top = A.top_articles(s, a, b, None, kanal, 100000, marke)
+    lines = ["Artikelnummer;Artikel;Marke;Menge;Umsatz brutto;Anteil %;Bestand"]
+    for t in top:
+        lines.append(f'{t["sku"]};"{t["titel"].replace(chr(34), "")}";{t["marke"]};{t["menge"]};'
+                     f'{t["umsatz"]:.2f}'.replace(".", ",") + f';{t["anteil"]:.1f}'.replace(".", ",") + f';{t["bestand"] if t["bestand"] is not None else ""}')
+    return Response("\ufeff" + "\n".join(lines), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="artikel-{a:%Y%m%d}-{b:%Y%m%d}.csv"'})
+
+
+@app.post("/auswertungen/aufbauen", dependencies=[Depends(auth)])
+def stats_rebuild():
+    from . import auswertung as A
+    with SessionLocal() as s:
+        n = 0
+        for c in s.scalars(select(Company)).all():
+            n += A.rebuild_from_archive(s, c.id, log=lambda m: None)
+        n2 = A.refresh_from_orders(s, days=3650)
+    return RedirectResponse("/auswertungen?msg=" + quote(f"Neu aufgebaut: {n} Positionen aus Billbee, {n2} aus dem ERP"), 303)
+
+
+@app.get("/einkaufsplanung", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def planning_page(request: Request, lieferant: int = 0, marke: str = "", reichweite: int = 60, lieferzeit: str = "",
+                  nur_vorschlag: str = "", msg: str = ""):
+    from . import auswertung as A
+    from .models import Supplier
+    with SessionLocal() as s:
+        sup = s.scalars(select(Supplier).order_by(Supplier.name)).all()
+        rows = A.planning(s, None, lieferant or None, marke, int(lieferzeit) if lieferzeit.isdigit() else None, reichweite)
+        brands = sorted({b for (b,) in s.execute(select(Product.brand).distinct()).all() if b})
+    if nur_vorschlag:
+        rows = [r for r in rows if r["vorschlag"]]
+    return render(request, "einkaufsplanung.html", rows=rows, suppliers=sup, brands=brands, msg=msg,
+                  f={"lieferant": lieferant, "marke": marke, "reichweite": reichweite, "lieferzeit": lieferzeit,
+                     "nur_vorschlag": nur_vorschlag},
+                  summe=sum(r["vorschlag"] for r in rows))
+
+
+@app.post("/einkaufsplanung/entwurf", dependencies=[Depends(auth)])
+async def planning_draft(request: Request):
+    """Vorschlag als Bestell-ENTWURF anlegen. Versendet wird nichts – das bestätigst du im Einkauf selbst."""
+    from . import purchasing
+    from .models import Supplier
+    f = await request.form()
+    sid = int(f.get("lieferant") or 0)
+    qty = {int(k[2:]): int(v) for k, v in f.items() if k.startswith("q_") and str(v).isdigit() and int(v) > 0}
+    if not sid or not qty:
+        return RedirectResponse("/einkaufsplanung?msg=" + quote("Bitte Lieferant wählen und Mengen angeben"), 303)
+    with SessionLocal() as s:
+        prods = s.scalars(select(Product).where(Product.id.in_(qty))).all()
+        by_company = defaultdict(dict)
+        for p in prods:
+            by_company[p.company_id][p.id] = qty[p.id]
+        made = []
+        for cid, q in by_company.items():
+            po = purchasing.create_empty_draft(s, cid, sid)
+            for p in [x for x in prods if x.id in q]:
+                s.add(PurchaseOrderItem(po_id=po.id, product_id=p.id, sku=p.sku, name=p.name, ean=p.ean or "",
+                                        supplier_sku=p.supplier_sku or "", qty_ordered=q[p.id], unit_price=p.purchase_price or 0))
+            s.commit()
+            made.append(po.number)
+        sname = s.get(Supplier, sid).name
+    return RedirectResponse("/einkauf?msg=" + quote(f"Entwurf {', '.join(made)} für {sname} angelegt – bitte prüfen und erst dann senden"), 303)
+
+
+@app.post("/einkaufsplanung/zuordnen", dependencies=[Depends(auth)])
+async def planning_assign(request: Request):
+    """Alle Artikel einer Marke einem Lieferanten zuordnen (z. B. Max Lindner → Atut)."""
+    f = await request.form()
+    sid, marke = int(f.get("lieferant") or 0), (f.get("marke") or "").strip()
+    if not sid or not marke:
+        return RedirectResponse("/einkaufsplanung?msg=" + quote("Lieferant und Marke wählen"), 303)
+    with SessionLocal() as s:
+        n = 0
+        for p in s.scalars(select(Product).where(Product.brand == marke)):
+            p.supplier_id = sid
+            n += 1
+        s.commit()
+    return RedirectResponse(f"/einkaufsplanung?lieferant={sid}&msg=" + quote(f"{n} Artikel von {marke} zugeordnet"), 303)
+
 
 @app.get("/billbee-archiv", response_class=HTMLResponse, dependencies=[Depends(auth)])
 def billbee_archive_page(request: Request, q: str = "", jahr: str = "", page: int = 1):

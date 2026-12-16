@@ -43,6 +43,7 @@ def main(argv=None):
     p5.add_argument("--ersetzen", action="store_true", help="andere Artikel dieser Marken im Shop ausblenden")
     p5.add_argument("--speichern", action="store_true", help="ohne diesen Schalter wird nur angezeigt, nichts gespeichert")
     p5.add_argument("--json", default="", help="zusätzlich als Produktpaket-Datei speichern")
+    sub.add_parser("auswertung-aufbauen", help="Auswertungen aus Billbee-Archiv und Bestellungen neu aufbauen")
     for name, hilfe in [("billbee-archiv", "Alle Billbee-Bestellungen ins Archiv (vor der Kündigung!)"),
                         ("billbee-pdfs", "Rechnungs-PDFs der archivierten Billbee-Bestellungen holen"),
                         ("billbee-artikel", "Artikel aus Billbee übernehmen (ohne Preise)")]:
@@ -76,6 +77,13 @@ def main(argv=None):
             res = importer.package_apply(s, company.id, products, laden.save_image, take_stock=a.bestand,
                                          log=lambda m: print(m, flush=True))
         print(f"Fertig: {res['created']} neu, {res['updated']} aktualisiert, {res['images']} Bilder gespeichert.")
+
+    elif a.cmd == "auswertung-aufbauen":
+        from . import auswertung as A
+        with SessionLocal() as s:
+            n = sum(A.rebuild_from_archive(s, c.id, log=lambda m: print(m, flush=True)) for c in s.scalars(select(Company)))
+            n2 = A.refresh_from_orders(s, days=3650)
+        print(f"Fertig: {n} Positionen aus dem Billbee-Archiv, {n2} aus ERP-Bestellungen.")
 
     elif a.cmd.startswith("billbee-"):
         from . import billbee_archiv as bb

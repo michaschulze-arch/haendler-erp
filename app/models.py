@@ -336,3 +336,19 @@ class BillbeeArchive(Base):
     pdf_sha256: Mapped[str] = mapped_column(String(64), default="")
     raw: Mapped[dict] = mapped_column(JSON, default=dict)
     archived_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SalesLine(Base):
+    """Verkaufte Position (flach) für Auswertungen – aus dem Billbee-Archiv und den ERP-Bestellungen."""
+    __tablename__ = "sales_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(Integer, index=True)
+    day: Mapped[datetime] = mapped_column(DateTime, index=True)
+    source: Mapped[str] = mapped_column(String(10), default="erp")  # billbee | erp
+    order_ref: Mapped[str] = mapped_column(String(100), default="", index=True)
+    platform: Mapped[str] = mapped_column(String(50), default="")
+    sku: Mapped[str] = mapped_column(String(100), default="", index=True)
+    ean: Mapped[str] = mapped_column(String(20), default="", index=True)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    qty: Mapped[int] = mapped_column(Integer, default=0)
+    gross: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
