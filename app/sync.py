@@ -33,8 +33,10 @@ def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder, pend
     is_new = o is None
     if is_new:
         o = Order(company_id=company.id, account_key=account_key, channel=channel,
-                  external_id=n.external_id, order_date=n.order_date)
+                  external_id=n.external_id, order_date=n.order_date, status="neu", tracking_reported=False)
         s.add(o)
+        if channel != "billbee":
+            _takeover_from_billbee(s, company, o, n)
 
     o.channel_status = n.channel_status
     o.total, o.currency = n.total, n.currency
@@ -73,6 +75,20 @@ def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder, pend
         if pending is not None and (todo["rechnung"] or todo["mails"]):
             pending.append((o, todo))
     return is_new
+
+
+def _takeover_from_billbee(s, company: Company, o: Order, n: NOrder) -> None:
+    """Kanal ist jetzt direkt angebunden, die Bestellung kam aber schon über Billbee: nicht doppelt bearbeiten."""
+    twin = s.scalar(select(Order).where(Order.company_id == company.id, Order.channel == "billbee",
+                                        Order.external_id == n.external_id))
+    if not twin:
+        return
+    if twin.status == "neu":
+        twin.status = "storniert"
+        twin.last_error = f"Doppelt – wird jetzt über die direkte Anbindung ({o.account_key}) bearbeitet"
+    else:  # über Billbee schon bearbeitet/versendet
+        o.status, o.tracking_reported = "versendet", True
+        o.last_error = "Schon über Billbee bearbeitet"
 
 
 def run_followups(cfg: Config, pending: list) -> None:

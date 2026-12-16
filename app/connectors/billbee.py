@@ -112,11 +112,20 @@ class BillbeeConnector(Connector):
     channel = "billbee"
     title = "Billbee (Übergang)"
     fields = [("api_key", "API-Schlüssel (vom Billbee-Support)", "secret"), ("benutzer", "Billbee-Benutzer (E-Mail)", "text"),
-              ("api_passwort", "API-Passwort (Billbee → Einstellungen → API)", "secret")]
+              ("api_passwort", "API-Passwort (Billbee → Einstellungen → API)", "secret"),
+              ("ohne_kanaele", "Diese Kanäle NICHT über Billbee holen, weil direkt angebunden (z. B. Shopware, Temu)", "text")]
     help = ("Holt Bestellungen aller Kanäle, die noch in Billbee hängen. Im Parallelbetrieb für dieses Konto "
             "„Rechnungen erstellen“ ausschalten – Billbee schreibt die Rechnungen. Archiv und Artikel-Übernahme: "
             "siehe Anleitung (billbee-archiv, billbee-artikel).")
 
     def fetch_orders(self, since: datetime) -> list[NOrder]:
         api = BillbeeApi(self.cred, getattr(self, "transport", None))
-        return [to_norder(o) for o in api.pages("/orders", {"modifiedAtMin": since.strftime("%Y-%m-%dT%H:%M:%S")})]
+        skip = [x.strip().lower() for x in str(self.cred.get("ohne_kanaele") or "").split(",") if x.strip()]
+        out = []
+        for o in api.pages("/orders", {"modifiedAtMin": since.strftime("%Y-%m-%dT%H:%M:%S")}):
+            seller = o.get("Seller") or {}
+            name = f"{seller.get('Platform') or ''} {seller.get('BillbeeShopName') or ''}".lower()
+            if any(s in name for s in skip):
+                continue  # kommt direkt über die eigene Anbindung – sonst doppelt
+            out.append(to_norder(o))
+        return out

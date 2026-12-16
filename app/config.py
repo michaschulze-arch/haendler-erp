@@ -115,7 +115,7 @@ def load_config(path: str = CONFIG_PATH) -> Config:
                 stock_sync=str(a.get("stock_sync", "aus")).lower(),
                 stock_buffer=int(a.get("stock_buffer", 0)),
                 invoice_delivery=a.get("invoice_delivery",
-                                       {"amazon": "amazon_upload", "otto": "keine"}.get(a["channel"], "email")),
+                                       {"amazon": "amazon_upload", "otto": "keine", "temu": "keine"}.get(a["channel"], "email")),
             ))
     keys = [a.key for a in accounts] + [d.key for d in dhl_accounts]
     dupes = {k for k in keys if keys.count(k) > 1}

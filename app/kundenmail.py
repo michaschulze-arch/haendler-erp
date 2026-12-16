@@ -34,7 +34,7 @@ DEFAULTS = {
 }
 PLACEHOLDERS = ["{name}", "{bestellnummer}", "{tracking}", "{tracking_link}", "{betrag}", "{firma}", "{datum}"]
 # Marktplätze untersagen eigene Werbe-/Bewertungsmails bzw. verlangen ihr eigenes Nachrichtensystem
-NO_DIRECT_MAIL = {"amazon", "otto"}
+NO_DIRECT_MAIL = {"amazon", "otto", "temu"}
 
 
 def template(s, company_key: str, key: str) -> MailTemplate:

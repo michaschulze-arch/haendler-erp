@@ -16,7 +16,7 @@
 |---|---|
 | **Eigener Shop** | Startseite, Kategorien, Produktseiten mit Varianten, Warenkorb, Kasse; eigene Domain; SEO (Sitemap, strukturierte Produktdaten); Umzug von Shopify mit Bildern und Weiterleitungen |
 | **Zahlungsarten** | Vorkasse, PayPal, Stripe (Karte, Apple Pay, Google Pay, Klarna) – frei wählbar, neue Anbieter als eine Datei in `app/payments/` |
-| **Bestellungen** | Automatischer Abruf von Amazon (SP-API), eBay, OTTO, Shopify inkl. Shopify POS; erkennt Bestellungen, die andere Systeme schon versendet haben |
+| **Bestellungen** | Automatischer Abruf von Amazon (SP-API), eBay, OTTO, Temu, Shopware 5, Shopify inkl. Shopify POS; erkennt Bestellungen, die andere Systeme schon versendet haben |
 | **DHL-Versand** | Labels im Sammeldruck, mehrere DHL-Konten je Firma, Packstation/Postfiliale, Storno, Trackingnummer automatisch an die Marktplätze |
 | **Sendungsverfolgung** | Öffentliche, mobile Sendungsseite für Endkunden (Bestellnummer + PLZ oder signierter Link) |
 | **Bestandsabgleich** | Verfügbarer Bestand an alle Kanäle, pro Konto aus / Vorschau / automatisch |

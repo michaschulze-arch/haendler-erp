@@ -111,6 +111,29 @@ OTTO-Partner-Portal → Schnittstellen/API → Zugangsdaten anlegen. **Hinweis:*
 Dieser Teil ist noch nicht mit echtem Zugang getestet. Schicken Sie mir beim
 ersten Test die Fehlermeldung von der Seite „Abruf“, dann passe ich ihn an.
 
+### Temu (Local Seller EU)
+1. Auf https://partner-eu.temu.com ein Partner-Konto anlegen und als Partnertyp
+   **„Self-developed applications seller“** wählen (lässt sich später nicht ändern).
+2. Mit dem **Haupt-Konto** Ihres Temu Seller Centers verknüpfen („You are a local seller“).
+3. App anlegen, Rechte für Bestellungen, Versand und Artikel/Bestand wählen und den
+   Sicherheits-Fragebogen ausfüllen. Bei der IP-Adresse die **IP Ihres Servers** eintragen.
+4. Nach der Freigabe durch Temu: App Key und App Secret aus der Partner Platform, den
+   Access Token aus dem Seller Center (Systemverwaltung → Autorisierung) im ERP eintragen.
+
+Das ERP holt die Bestellungen, meldet die DHL-Sendungsnummer und gleicht den Bestand ab.
+Bei Temu muss im Angebot die **Artikelnummer (SKU) dieselbe wie im ERP** sein. Noch nicht
+mit echtem Zugang getestet – bitte die erste Fehlermeldung von der Seite „Abruf“ schicken.
+
+### Shopware 5 (z. B. sockenshoppen.de)
+Shopware-Backend → Einstellungen → Benutzerverwaltung → Benutzer (z. B. „erp“) anlegen →
+„API-Zugang“ anhaken → API-Schlüssel kopieren. Im ERP Shop-Adresse, Benutzer und Schlüssel
+eintragen. Vorkasse-Bestellungen kommen erst, wenn in Shopware der Zahlungseingang gebucht
+ist. Nach dem Versand setzt das ERP den Status „komplett ausgeliefert“ samt Sendungsnummer.
+
+**Umstieg von Billbee auf direkte Anbindung:** Im Billbee-Konto im ERP unter „Diese Kanäle
+NICHT über Billbee holen“ den Kanal eintragen (z. B. `Shopware, Temu`). Kommt eine Bestellung
+trotzdem doppelt, erkennt das ERP das an der Bestellnummer und bearbeitet sie nur einmal.
+
 ## 5. DHL einrichten (pro DHL-Konto)
 
 1. **developer.dhl.com**: Konto anlegen → „Create App“ → API **Parcel DE Shipping
@@ -384,4 +407,4 @@ Den Ordner `data/` (Label-PDFs und **Rechnungsarchiv**, 8 Jahre aufbewahren) unb
    ```
    Nach dem Test in Billbee prüfen, dass die Rechnung unverändert ist, dann ohne `--test` alle PDFs holen. Kontrolle im ERP unter „Billbee-Archiv“.
 3. **Artikel:** `docker compose exec -T app python -m app.cli billbee-artikel --firma schulze` (Preise bleiben unverändert; `--bestand` übernimmt die Bestände).
-4. Kanäle direkt anschließen (Amazon, OTTO, eBay, Shopware), Parallelbetrieb vergleichen, dann Billbee-Konto im ERP deaktivieren und Billbee kündigen.
+4. Kanäle direkt anschließen (Amazon, OTTO, eBay, Shopware, Temu), Parallelbetrieb vergleichen, dann Billbee-Konto im ERP deaktivieren und Billbee kündigen.
