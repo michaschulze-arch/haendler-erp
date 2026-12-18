@@ -54,7 +54,21 @@ def main(argv=None):
         p6.add_argument("--test", action="store_true", help="nur eine Rechnung holen und prüfen")
         p6.add_argument("--anzahl", type=int, default=0)
         p6.add_argument("--bestand", action="store_true", help="Bestände aus Billbee übernehmen")
+    p7 = sub.add_parser("jtl-anmelden", help="ERP am lokalen JTL-Wawi-API-Server anmelden, gibt den API-Schlüssel aus")
+    p7.add_argument("--url", required=True, help="z. B. http://1.2.3.4:5883/api/eazybusiness")
+    for name, hilfe in [("jtl-lager", "Lager der JTL-Wawi mit ID anzeigen (für den Bestandsabgleich)"),
+                        ("jtl-artikel", "Artikel aus JTL-Wawi übernehmen (ohne Preise)")]:
+        p8 = sub.add_parser(name, help=hilfe)
+        p8.add_argument("--firma", required=True)
+        p8.add_argument("--bestand", action="store_true", help="Bestände aus dem Wawi-Lager (lager_id) übernehmen")
     a = ap.parse_args(argv)
+
+    if a.cmd == "jtl-anmelden":  # braucht weder Datenbank noch Konto
+        from .connectors.jtl import register_onprem
+        key = register_onprem(a.url, log=lambda m: print(m, flush=True))
+        print(f"API-Schlüssel (wird nur jetzt angezeigt!):\n\n  {key}\n\n"
+              "Im ERP unter Einstellungen → Verkaufskanäle beim JTL-Konto als „API-Schlüssel“ eintragen.")
+        return
 
     cfg = load_config()
     init_db()
@@ -108,6 +122,25 @@ def main(argv=None):
             else:
                 res = bb.import_products(api, s, company.id, a.bestand, log)
                 print(f"Fertig: {res['neu']} Artikel neu, {res['vorhanden']} vorhandene ergänzt (Preise unverändert).")
+
+    elif a.cmd.startswith("jtl-"):
+        from .connectors.jtl import JtlApi, import_products
+        acc = next((x for x in cfg.accounts if x.channel == "jtl" and x.company == a.firma), None)
+        if not acc:
+            sys.exit("Kein JTL-Konto für diese Firma – erst im ERP unter Einstellungen → Verkaufskanäle anlegen.")
+        api = JtlApi(acc.credentials)
+        if a.cmd == "jtl-lager":
+            for w in api.pages("/v2/warehouses"):
+                print(f"  {w.get('id')}  {w.get('name') or w.get('description') or ''}")
+            print("Die passende ID beim JTL-Konto als „Lager-ID“ eintragen.")
+        else:
+            lager = str(acc.credentials.get("lager_id") or "")
+            if a.bestand and not lager:
+                sys.exit("Für --bestand zuerst die Lager-ID beim JTL-Konto eintragen (jtl-lager zeigt sie).")
+            with SessionLocal() as s:
+                company = s.scalar(select(Company).where(Company.key == a.firma))
+                res = import_products(api, s, company.id, a.bestand, lager, log=lambda m: print(m, flush=True))
+            print(f"Fertig: {res['neu']} Artikel neu, {res['vorhanden']} vorhandene ergänzt (Preise unverändert).")
 
     elif a.cmd == "shop-import":
         from collections import Counter
