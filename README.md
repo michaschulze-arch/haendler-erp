@@ -24,7 +24,7 @@
 | **Rechnungen** | Fortlaufende Nummern je Firma, OSS, Ausfuhr, E-Rechnung ZUGFeRD/Factur-X (EN 16931), GoBD-Archiv, Rechnungskorrektur, Amazon-Upload |
 | **Buchhaltung** | Monatspaket: DATEV-Buchungsstapel, Rechnungsausgangsbuch, OSS-Übersicht, alle PDFs |
 | **Inhalte** | Titel, Bullet Points, Beschreibung, Keywords, Bilder und Bildbeschreibungen abrufen, bearbeiten, prüfen (Amazon-Vorabprüfung) und übertragen; Stamm-Inhalt für alle Kanäle |
-| **Import** | Artikel per CSV aus Billbee, JTL, Tricoma, Shopify oder Lieferantenlisten |
+| **Import** | Artikel per CSV aus Billbee, JTL, Tricoma, Shopify oder Lieferantenlisten; JTL-Wawi auch direkt über die API |
 | **Erweiterbar** | Neuer Marktplatz oder Kassensystem = eine Datei in `app/connectors/` ([Vorlage](app/connectors/_vorlage.py)) |
 
 <table><tr>

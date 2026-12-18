@@ -408,3 +408,39 @@ Den Ordner `data/` (Label-PDFs und **Rechnungsarchiv**, 8 Jahre aufbewahren) unb
    Nach dem Test in Billbee prüfen, dass die Rechnung unverändert ist, dann ohne `--test` alle PDFs holen. Kontrolle im ERP unter „Billbee-Archiv“.
 3. **Artikel:** `docker compose exec -T app python -m app.cli billbee-artikel --firma schulze` (Preise bleiben unverändert; `--bestand` übernimmt die Bestände).
 4. Kanäle direkt anschließen (Amazon, OTTO, eBay, Shopware, Temu), Parallelbetrieb vergleichen, dann Billbee-Konto im ERP deaktivieren und Billbee kündigen.
+
+## JTL-Wawi anbinden
+
+Das ERP spricht mit JTL-Wawi über die offizielle JTL-Wawi-API (Version 2; Version 1 fällt mit JTL-Wawi 3.0 weg). Es holt
+die Aufträge aller Verkaufskanäle, die in JTL hängen, meldet auf Wunsch den Bestand an ein Wawi-Lager
+und übernimmt Artikel. Konto anlegen unter Einstellungen → Verkaufskanäle → „JTL-Wawi“. Es gibt zwei Wege:
+
+**A) Über die JTL-Cloud (empfohlen, am Wawi-Rechner muss nichts freigegeben werden)**
+1. In JTL-Wawi die Verbindung zur JTL-Cloud einrichten.
+2. Im JTL-Partner-Portal (partner.jtl-cloud.com) eine App anlegen. Client-ID und Client-Secret notieren
+   (das Secret wird nur einmal angezeigt). Dazu die Tenant-ID der Wawi.
+3. Diese drei Werte beim JTL-Konto eintragen, „Adresse des Wawi-API-Servers“ leer lassen.
+
+**B) Direkt zum JTL-Wawi-API-Server**
+1. Auf dem Wawi-Rechner den JTL-Wawi-API-Server starten. Er muss vom ERP-Server aus erreichbar sein
+   (Portfreigabe nur für die IP des ERP-Servers oder VPN – nie offen ins Internet).
+2. Auf dem ERP-Server:
+   ```
+   docker compose exec -T app python -m app.cli jtl-anmelden --url http://IP-DES-WAWI-RECHNERS:5883/api/eazybusiness
+   ```
+   und in JTL-Wawi unter Admin → App-Registrierung „Händler-ERP“ bestätigen. Der Befehl zeigt den
+   API-Schlüssel einmal an. Adresse und Schlüssel beim JTL-Konto eintragen.
+
+**Danach:**
+- **Doppelte Bestellungen vermeiden:** Kanäle, die das ERP schon direkt abholt (z. B. Amazon, eBay),
+  beim JTL-Konto unter „NICHT über JTL holen“ eintragen. Verglichen wird mit dem Namen des
+  Verkaufskanals in JTL.
+- **Rechnungen:** Solange JTL die Rechnungen schreibt, für das JTL-Konto „Rechnungen erstellen“ ausschalten.
+- **Artikel übernehmen:** `docker compose exec -T app python -m app.cli jtl-artikel --firma schulze`
+  (Preise bleiben unverändert; `--bestand` übernimmt die Bestände aus dem eingetragenen Lager).
+- **Bestand an JTL melden:** Mit `docker compose exec -T app python -m app.cli jtl-lager --firma schulze`
+  die Lager-ID anzeigen und beim Konto eintragen. JTL kennt nur Zu- und Abbuchungen, das ERP bucht
+  deshalb die Differenz auf dieses Lager. Erst mit `stock_sync: vorschau` prüfen, und den Abgleich
+  in JTL zu den Kanälen nicht doppelt laufen lassen.
+- Versandmeldungen an JTL sind noch nicht eingebaut: Aufträge, die JTL versendet, erscheinen im ERP
+  als „versendet“.
