@@ -36,6 +36,7 @@ from . import anmeldung
 from . import zahlungen
 from . import lager
 from . import protokoll
+from . import warnungen
 from . import produktdaten
 from . import rechte
 from . import datenschutz
@@ -84,6 +85,8 @@ def run_sync():
         msgs += versand.report_pending(cfg)  # offene Trackingnummern melden
         msgs += bestand.run_automatic(cfg, SessionLocal)  # Bestand an Kanäle (nur stock_sync: an)
         laden.check_pending_payments()  # offene Shop-Zahlungen abgleichen
+        with SessionLocal() as s:
+            warnungen.check(cfg, s, versand.DATA_DIR)
         return msgs
     finally:
         sync_lock.release()
@@ -2108,6 +2111,7 @@ async def company_save(request: Request):
                         "prefix": f.get("prefix", "RE-").strip() or "RE-", "oss": f.get("oss") == "ja",
                         "eori": f.get("eori", "").strip(), "lucid": f.get("lucid", "").strip(),
                         "dual_system": f.get("dual_system", "").strip(),
+                        "warn_email": f.get("warn_email", "").strip(),
                         "pack_paper": max(int(f.get("pack_paper") or 0), 0),
                         "pack_plastic": max(int(f.get("pack_plastic") or 0), 0),
                         "footer": [l.strip() for l in (f.get("footer") or "").splitlines() if l.strip()]},

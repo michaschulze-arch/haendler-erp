@@ -20,5 +20,6 @@ else
   tar czf "$TMP/out" "${FILES[@]}"
   mv "$TMP/out" "sicherung/$NAME.tar.gz"
 fi
+date > data/letzte_sicherung   # die Software warnt, wenn das älter als 3 Stunden ist
 find sicherung -maxdepth 1 -type f -name 'erp-*' ! -name '*-tag.*' -mmin +2880 -delete
 find sicherung -maxdepth 1 -type f -name 'erp-*-tag.*' -mtime +30 -delete
