@@ -95,29 +95,29 @@
   <form method="post" action="/logout" style="order:99;margin:12px"><button class="btn-light">Abmelden</button></form>
   {% set p = request.url.path %}
   <a href="/" class="{{ 'on' if p == '/' }}">Übersicht</a>
-  {% if role != "lager" %}<a href="/shops" class="{{ 'on' if p.startswith('/shops') }}">Eigener Shop</a>{% endif %}
-  <a href="/bestellungen" class="{{ 'on' if p.startswith('/bestellung') or p.startswith('/druck') }}">Bestellungen
-     {% if nav.open %}<span class="count">{{ nav.open }}</span>{% endif %}</a>
-  <a href="/packen" class="{{ 'on' if p.startswith('/packen') }}">Packen</a>
-  <a href="/retouren" class="{{ 'on' if p.startswith('/retoure') }}">Retouren</a>
-  {% if role != "lager" %}<a href="/regeln" class="{{ 'on' if p.startswith('/regeln') }}">Automatik-Regeln</a>{% endif %}
-  {% if role != "lager" %}<a href="/rechnungen" class="{{ 'on' if p.startswith('/rechnung') }}">Rechnungen</a>{% endif %}
-  {% if role != "lager" %}<a href="/datenschutz" class="{{ 'on' if p.startswith('/datenschutz') }}">Datenschutz</a>{% endif %}
-  {% if role != "lager" %}<a href="/protokoll" class="{{ 'on' if p.startswith('/protokoll') }}">Protokoll</a>{% endif %}
-  {% if role != "lager" %}<a href="/zahlungen" class="{{ 'on' if p.startswith('/zahlungen') }}">Zahlungen</a>{% endif %}
-  {% if role != "lager" %}<a href="/buchhaltung" class="{{ 'on' if p.startswith('/buchhaltung') }}">Buchhaltung</a>{% endif %}
-  {% if role != "lager" %}<a href="/auswertungen" class="{{ 'on' if p.startswith('/auswertung') }}">Auswertungen</a>{% endif %}
-  {% if role != "lager" %}<a href="/einkaufsplanung" class="{{ 'on' if p.startswith('/einkaufsplanung') }}">Einkaufsplanung</a>{% endif %}
-  {% if role != "lager" %}<a href="/billbee-archiv" class="{{ 'on' if p.startswith('/billbee') }}">Billbee-Archiv</a>{% endif %}
-  {% if role != "lager" %}<a href="/inhalte" class="{{ 'on' if p.startswith('/inhalte') }}">Inhalte & Angebote</a>{% endif %}
-  {% if role != "lager" %}<a href="/lager" class="{{ 'on' if p.startswith('/lager') }}">Artikel & Lager
+  {% if can('shop') %}<a href="/shops" class="{{ 'on' if p.startswith('/shops') }}">Eigener Shop</a>{% endif %}
+  {% if can('bestellungen') %}<a href="/bestellungen" class="{{ 'on' if p.startswith('/bestellung') or p.startswith('/druck') }}">Bestellungen
+     {% if nav.open %}<span class="count">{{ nav.open }}</span>{% endif %}</a>{% endif %}
+  {% if can('packen') %}<a href="/packen" class="{{ 'on' if p.startswith('/packen') }}">Packen</a>{% endif %}
+  {% if can('retouren') %}<a href="/retouren" class="{{ 'on' if p.startswith('/retoure') }}">Retouren</a>{% endif %}
+  {% if role == "admin" %}<a href="/regeln" class="{{ 'on' if p.startswith('/regeln') }}">Automatik-Regeln</a>{% endif %}
+  {% if can('rechnungen') %}<a href="/rechnungen" class="{{ 'on' if p.startswith('/rechnung') }}">Rechnungen</a>{% endif %}
+  {% if can('datenschutz') %}<a href="/datenschutz" class="{{ 'on' if p.startswith('/datenschutz') }}">Datenschutz</a>{% endif %}
+  {% if role == "admin" %}<a href="/protokoll" class="{{ 'on' if p.startswith('/protokoll') }}">Protokoll</a>{% endif %}
+  {% if can('zahlungen') %}<a href="/zahlungen" class="{{ 'on' if p.startswith('/zahlungen') }}">Zahlungen</a>{% endif %}
+  {% if can('buchhaltung') %}<a href="/buchhaltung" class="{{ 'on' if p.startswith('/buchhaltung') }}">Buchhaltung</a>{% endif %}
+  {% if can('auswertungen') %}<a href="/auswertungen" class="{{ 'on' if p.startswith('/auswertung') }}">Auswertungen</a>{% endif %}
+  {% if can('einkauf') %}<a href="/einkaufsplanung" class="{{ 'on' if p.startswith('/einkaufsplanung') }}">Einkaufsplanung</a>{% endif %}
+  {% if can('buchhaltung') %}<a href="/billbee-archiv" class="{{ 'on' if p.startswith('/billbee') }}">Billbee-Archiv</a>{% endif %}
+  {% if can('shop') %}<a href="/inhalte" class="{{ 'on' if p.startswith('/inhalte') }}">Inhalte & Angebote</a>{% endif %}
+  {% if can('lager') %}<a href="/lager" class="{{ 'on' if p.startswith('/lager') }}">Artikel & Lager
      {% if nav.low %}<span class="count info">{{ nav.low }}</span>{% endif %}</a>{% endif %}
-  {% if role != "lager" %}<a href="/bestand" class="{{ 'on' if p.startswith('/bestand') }}">Bestandsabgleich</a>{% endif %}
-  {% if role != "lager" %}<a href="/einkauf" class="{{ 'on' if p.startswith('/einkauf') }}">Einkauf
+  {% if can('lager') %}<a href="/bestand" class="{{ 'on' if p.startswith('/bestand') }}">Bestandsabgleich</a>{% endif %}
+  {% if can('einkauf') %}<a href="/einkauf" class="{{ 'on' if p.startswith('/einkauf') }}">Einkauf
      {% if nav.drafts %}<span class="count info">{{ nav.drafts }}</span>{% endif %}</a>{% endif %}
-  {% if role != "lager" %}<a href="/lieferanten" class="{{ 'on' if p.startswith('/lieferanten') }}">Lieferanten</a>{% endif %}
-  {% if role != "lager" %}<a href="/einstellungen" class="{{ 'on' if p.startswith('/einstellungen') }}">Einstellungen</a>{% endif %}
-  {% if role != "lager" %}<a href="/abruf" class="{{ 'on' if p.startswith('/abruf') }}">Abruf & Konten
+  {% if can('lager') %}<a href="/lieferanten" class="{{ 'on' if p.startswith('/lieferanten') }}">Lieferanten</a>{% endif %}
+  {% if role == "admin" %}<a href="/einstellungen" class="{{ 'on' if p.startswith('/einstellungen') }}">Einstellungen</a>{% endif %}
+  {% if role == "admin" %}<a href="/abruf" class="{{ 'on' if p.startswith('/abruf') }}">Abruf & Konten
      {% if nav.sync_errors %}<span class="count">!</span>{% endif %}</a>{% endif %}
   <div class="powered">Powered by <a href="{{ attribution_url }}" target="_blank" rel="noopener">{{ attribution_text }}</a></div>
 </nav>

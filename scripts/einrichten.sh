@@ -13,7 +13,9 @@ FIRMA="${2:?Firmenname fehlt}"
 zufall() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 PASSWORT="$(zufall 12)"
 umask 077
-echo "DB_PASSWORD=$(zufall 24)" > .env
+PORT=8000   # weitere Firmen auf demselben Server bekommen den nächsten freien Port
+while ss -ltn 2>/dev/null | grep -q ":$PORT " || grep -qs "reverse_proxy 127.0.0.1:$PORT\b" "${CADDYFILE:-/etc/caddy/Caddyfile}"; do PORT=$((PORT+1)); done
+printf 'DB_PASSWORD=%s\nAPP_PORT=%s\n' "$(zufall 24)" "$PORT" > .env
 cat > config.yaml <<YAML
 public_url: "https://$DOMAIN"
 secret: "$(zufall 32)"          # verschlüsselt die Zugangsdaten – nie ändern
@@ -32,18 +34,24 @@ YAML
 command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
 docker compose up -d --build
 
-if command -v caddy >/dev/null; then
-  echo "Caddy ist schon da – bitte selbst eintragen: $DOMAIN { reverse_proxy 127.0.0.1:8000 }"
-else
+CADDYFILE="${CADDYFILE:-/etc/caddy/Caddyfile}"
+BLOCK="$(printf '%s {\n    reverse_proxy 127.0.0.1:%s\n}' "$DOMAIN" "$PORT")"
+if ! command -v caddy >/dev/null; then
   apt-get update && apt-get install -y caddy
-  printf '%s {\n    reverse_proxy 127.0.0.1:8000\n}\n' "$DOMAIN" > /etc/caddy/Caddyfile
+  printf '# haendler-erp\n%s\n' "$BLOCK" > "$CADDYFILE"; chmod 644 "$CADDYFILE"
   systemctl reload caddy
+elif grep -qs '^# haendler-erp' "$CADDYFILE"; then
+  printf '%s\n' "$BLOCK" >> "$CADDYFILE"
+  systemctl reload caddy
+else
+  echo "Eigener Webserver vorhanden – bitte selbst eintragen: $DOMAIN -> 127.0.0.1:$PORT"
 fi
 
 command -v age >/dev/null || { apt-get update && apt-get install -y age; }
 command -v crontab >/dev/null || apt-get install -y cron
-( crontab -l 2>/dev/null | grep -v 'scripts/sicherung.sh' || true
-  echo "17 * * * * bash '$PWD/scripts/sicherung.sh'" ) | crontab -
+# nur den Eintrag DIESES Ordners ersetzen, die anderen Firmen behalten ihre Sicherung
+( crontab -l 2>/dev/null | grep -vF "'$PWD/scripts/sicherung.sh'" || true
+  echo "$((PORT % 60)) * * * * bash '$PWD/scripts/sicherung.sh'" ) | crontab -
 
 echo
 echo "Fertig: https://$DOMAIN"

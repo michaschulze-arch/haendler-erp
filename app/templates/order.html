@@ -72,7 +72,7 @@
     {% elif account and not account.invoices %}<p class="muted">Für dieses Konto werden keine Rechnungen erstellt.</p>{% endif %}
     {% if invoices %}<p><a href="/rechnungen?q={{ invoices[-1].number }}">Zustellen oder korrigieren …</a></p>{% endif %}
   </div>
-  {% if o.channel == "shop" and role != "lager" and o.status in ("neu", "zahlung_offen", "zurueckgestellt") %}
+  {% if o.channel == "shop" and can("zahlungen") and o.status in ("neu", "zahlung_offen", "zurueckgestellt") %}
   <div class="card">
     <strong>Stornieren</strong>
     <p class="muted">Erstattet PayPal/Stripe sofort und erstellt die Rechnungskorrektur.</p>

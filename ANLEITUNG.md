@@ -466,8 +466,17 @@ Für eine neuere Sicherung den Ordner frisch anlegen und vorher im alten `docker
 (löscht die Daten dieser Kopie). Je Firma ein eigener Ordner; gleichzeitig nur eine starten (Port 8000).
 Die Kopie enthält Kundendaten und Zugänge: Festplatte mit BitLocker verschlüsseln.
 
+### Mehrere Firmen getrennt auf einem Server
+Je Firma ein eigener Ordner und eine eigene (Sub-)Domain, damit Daten, Benutzer und Schlüssel getrennt sind:
+
+    git clone <Adresse aus GitHub> /opt/erp/firma1
+    cd /opt/erp/firma1 && bash scripts/einrichten.sh erp.firma1.de "Firma 1"
+
+Für die nächste Firma genauso mit `firma2`. Ein Update für alle:
+`bash /opt/erp/firma1/scripts/alle-aktualisieren.sh /opt/erp`
+
 ### Mitarbeiter und Protokoll
-**Einstellungen → Benutzer:** je Mitarbeiter ein eigener Zugang (nie teilen), Rolle „Lager“ oder „Admin“; beim ersten
+**Einstellungen → Benutzer:** je Mitarbeiter ein eigener Zugang (nie teilen), Admin (alles) oder Mitarbeiter mit den angehakten Bereichen; beim ersten
 Anmelden wird die Authenticator-App verbunden. **Protokoll:** wer gerade angemeldet ist und wer wann was geändert hat
 (Aufbewahrung 1 Jahr). Informieren Sie Ihre Mitarbeiter über die Protokollierung (Datenschutz).
 

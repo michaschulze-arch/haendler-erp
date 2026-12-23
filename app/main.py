@@ -36,6 +36,7 @@ from . import anmeldung
 from . import zahlungen
 from . import lager
 from . import protokoll
+from . import rechte
 from . import datenschutz
 from . import importer
 from . import security as sicher
@@ -165,10 +166,6 @@ def media(name: str):
     return FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
-# Mitarbeiter-Rolle „lager“ darf nur Bestellungen, Drucken, Packen und Retouren
-LAGER_PATHS = ("/bestellung", "/stapel", "/druck", "/packen", "/retoure", "/labels", "/media", "/rechnung/", "/logout")
-
-
 def _pw_hash(pw: str, salt: bytes) -> str:
     return hashlib.scrypt(pw.encode(), salt=salt, n=2 ** 14, r=8, p=1).hex()
 
@@ -183,13 +180,13 @@ def _user_ok(name: str, pw: str) -> str | None:
     return None
 
 
-def _account(name: str) -> tuple[str, str] | None:
-    """Rolle und Passwort-Stempel eines Benutzers. Ändert sich das Passwort, verfallen alte Sitzungen."""
+def _account(name: str) -> tuple[str, str, list] | None:
+    """Rolle, Rechte und Passwort-Stempel eines Benutzers. Ändert sich das Passwort, verfallen alte Sitzungen."""
     if name == cfg.web_user:
-        return "admin", hashlib.sha256(f"{cfg.secret}:{cfg.web_password}".encode()).hexdigest()[:16]
+        return "admin", hashlib.sha256(f"{cfg.secret}:{cfg.web_password}".encode()).hexdigest()[:16], []
     with SessionLocal() as s:
         u = (einst.get(cfg, s, "benutzer") or {}).get(name)
-    return (u.get("role", "lager"), u["hash"][:16]) if u else None
+    return (u.get("role", "lager"), u["hash"][:16], u.get("rights", rechte.LAGER)) if u else None
 
 
 def auth(request: Request):
@@ -206,8 +203,9 @@ def auth(request: Request):
     role = acc[0]
     request.state.user, request.state.role = data["u"], role
     protokoll.seen(data["u"], sicher.client_ip(request))
-    if role == "lager" and request.url.path != "/" and not request.url.path.startswith(LAGER_PATHS):
-        raise HTTPException(403, "Kein Zugriff – dieser Bereich ist nur für Administratoren.")
+    request.state.rights = acc[2]
+    if not rechte.allowed(role, acc[2], request.method, request.url.path):
+        raise HTTPException(403, "Kein Zugriff – für diesen Bereich fehlt die Berechtigung.")
 
 
 # ---------------- Anmeldung ----------------
@@ -337,6 +335,8 @@ def render(request, name, **ctx):
     ctx["nav"] = nav_counts()
     ctx["role"] = getattr(request.state, "role", "admin")
     ctx["user"] = getattr(request.state, "user", "")
+    rights = getattr(request.state, "rights", [])
+    ctx["can"] = lambda area: ctx["role"] == "admin" or area in rights
     ctx["app_name"] = cfg.app_name
     ctx["attribution_url"], ctx["attribution_text"] = ATTRIBUTION_URL, ATTRIBUTION_TEXT
     ctx["status_labels"] = STATUS_LABELS
@@ -1828,8 +1828,6 @@ def order_mark_paid(order_id: int):
 
 @app.post("/bestellung/{order_id}/erstatten", dependencies=[Depends(auth)])
 def order_cancel_refund(request: Request, order_id: int):
-    if request.state.role != "admin":
-        raise HTTPException(403, "Erstatten darf nur ein Administrator.")
     with SessionLocal() as s:
         try:
             msg = zahlungen.cancel_order(cfg, s, order_id)
@@ -1930,7 +1928,8 @@ def settings_page(request: Request, tab: str = "kanaele", msg: str = ""):
     users = {}
     if tab == "benutzer":
         with SessionLocal() as s:
-            users = {k: v.get("role") for k, v in (einst.get(cfg, s, "benutzer") or {}).items()}
+            users = {k: {"role": v.get("role"), "rights": v.get("rights", rechte.LAGER)}
+                     for k, v in (einst.get(cfg, s, "benutzer") or {}).items()}
     mail_tpls = {}
     if tab == "mails":
         from . import kundenmail
@@ -1955,7 +1954,7 @@ def settings_page(request: Request, tab: str = "kanaele", msg: str = ""):
                     rows.append({"kind": kind, "name": name, "slug": slug, "intro": pg.title if pg else "",
                                  "text": pg.body if pg else ""})
                 seo_pages[sh.key] = rows
-    return render(request, "einstellungen.html", tab=tab, msg=msg, channels=channels, accounts=accounts,
+    return render(request, "einstellungen.html", bereiche=rechte.BEREICHE, lager_vorgabe=rechte.LAGER, tab=tab, msg=msg, channels=channels, accounts=accounts,
                   seo_pages=seo_pages, mail_tpls=mail_tpls, users=users, admin_name=cfg.web_user,
                   ebay_del=ebay_del, ebay_del_count=ebay_del_count,
                   states=_sync_states(), companies=cfg.companies, dhl=cfg.dhl_accounts, shops=cfg.shops,
@@ -2181,12 +2180,18 @@ async def users_save(request: Request):
             msg = f"Benutzer {name} gelöscht"
         else:
             pw = f.get("passwort", "")
-            if not name or name == cfg.web_user or len(pw) < 10:
+            old = users.get(name)
+            # bei bestehenden Benutzern darf das Passwort leer bleiben (nur Rechte ändern)
+            if not name or name == cfg.web_user or (len(pw) < 10 and not (old and not pw)):
                 return RedirectResponse("/einstellungen?tab=benutzer&msg=" + quote(
                     "Fehler: Name angeben (nicht der Admin-Name) und Passwort mit mindestens 10 Zeichen"), 303)
-            salt = secrets.token_bytes(16)
-            users[name] = {"salt": salt.hex(), "hash": _pw_hash(pw, salt),
-                           "role": "admin" if f.get("rolle") == "admin" else "lager"}
+            entry = dict(old or {})
+            if pw:
+                salt = secrets.token_bytes(16)
+                entry.update(salt=salt.hex(), hash=_pw_hash(pw, salt))
+            entry["role"] = "admin" if f.get("rolle") == "admin" else "lager"
+            entry["rights"] = [k for k, _ in rechte.BEREICHE if f.get(f"recht_{k}") == "ja"]
+            users[name] = entry
             msg = f"Benutzer {name} gespeichert"
         einst.put(cfg, s, "benutzer", users)
     return RedirectResponse("/einstellungen?tab=benutzer&msg=" + quote(msg), 303)

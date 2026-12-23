@@ -201,21 +201,31 @@
 {% elif tab == "benutzer" %}
 <div class="card">
   <h3>Mitarbeiter-Zugänge</h3>
-  <p class="muted">Rolle <b>Lager</b>: sieht nur Bestellungen, Drucken, Packen und Retouren. Rolle <b>Admin</b>: alles.
+  <p class="muted"><b>Admin</b> darf alles, auch Einstellungen und Benutzer. Alle anderen sehen nur die angehakten Bereiche.
     Der Hauptzugang „{{ admin_name }}“ steht in config.yaml. Jeder meldet sich mit Passwort und Authenticator-App an
     (Einrichtung beim ersten Anmelden). Wer was getan hat, steht unter <a href="/protokoll">Protokoll</a>.</p>
-  <table>{% for n, r in users.items() %}<tr><td>{{ n }}</td><td>{{ 'Admin' if r == 'admin' else 'Lager' }}</td>
-    <td><form method="post" action="/einstellungen/benutzer" onsubmit="return confirm('Benutzer löschen?')">
-      <input type="hidden" name="name" value="{{ n }}"><input type="hidden" name="loeschen" value="ja"><button class="btn-light">Löschen</button></form></td>
-    <td><form method="post" action="/einstellungen/benutzer" onsubmit="return confirm('Authenticator zurücksetzen? Alle Geräte werden abgemeldet.')">
-      <input type="hidden" name="name" value="{{ n }}"><input type="hidden" name="zuruecksetzen" value="ja"><button class="btn-light">Handy verloren</button></form></td></tr>
-  {% else %}<tr><td class="muted">Noch keine weiteren Benutzer.</td></tr>{% endfor %}</table>
-  <form method="post" action="/einstellungen/benutzer" class="form-grid" style="margin-top:12px">
-    <label>Name<input name="name" placeholder="z. B. lager1" required></label>
-    <label>Passwort (mind. 10 Zeichen)<input name="passwort" type="password" minlength="10" required></label>
-    <label>Rolle<select name="rolle"><option value="lager">Lager</option><option value="admin">Admin</option></select></label>
-    <div><button>Anlegen / Passwort ändern</button></div>
+  {% macro formular(name, u) %}
+  <form method="post" action="/einstellungen/benutzer" class="form-grid" style="margin-top:8px">
+    <label>Name<input name="name" value="{{ name }}" {{ 'readonly' if name }} placeholder="z. B. lager1" required></label>
+    <label>{{ 'Neues Passwort (leer = unverändert)' if name else 'Passwort (mind. 10 Zeichen)' }}<input name="passwort" type="password" minlength="10" autocomplete="new-password" {{ '' if name else 'required' }}></label>
+    <label>Art<select name="rolle"><option value="lager">Mitarbeiter</option><option value="admin" {{ 'selected' if u.role == 'admin' }}>Admin</option></select></label>
+    <fieldset style="grid-column:1/-1"><legend>Bereiche</legend>
+      {% for k, titel in bereiche %}<label class="check"><input type="checkbox" name="recht_{{ k }}" value="ja" {{ 'checked' if k in u.rights }}> {{ titel }}</label>{% endfor %}</fieldset>
+    <div><button>{{ 'Speichern' if name else 'Anlegen' }}</button></div>
   </form>
+  {% endmacro %}
+  {% for n, u in users.items() %}
+  <details class="card"><summary>{{ n }} · {{ 'Admin' if u.role == 'admin' else 'Mitarbeiter' }}</summary>
+    {{ formular(n, u) }}
+    <div class="actions">
+    <form method="post" action="/einstellungen/benutzer" onsubmit="return confirm('Authenticator zurücksetzen? Alle Geräte werden abgemeldet.')">
+      <input type="hidden" name="name" value="{{ n }}"><input type="hidden" name="zuruecksetzen" value="ja"><button class="btn-light">Handy verloren</button></form>
+    <form method="post" action="/einstellungen/benutzer" onsubmit="return confirm('Benutzer löschen?')">
+      <input type="hidden" name="name" value="{{ n }}"><input type="hidden" name="loeschen" value="ja"><button class="btn-light">Löschen</button></form>
+    </div></details>
+  {% else %}<p class="muted">Noch keine weiteren Benutzer.</p>{% endfor %}
+  <h3 style="margin-top:16px">Neuer Mitarbeiter</h3>
+  {{ formular('', {'role': 'lager', 'rights': lager_vorgabe}) }}
 </div>
 {% endif %}
 {% endblock %}
