@@ -84,12 +84,13 @@ class AboutYouConnector(Connector):
         if not ids:
             return  # schon als versendet gemeldet
         m = re.search(r"retoure\s*:\s*([A-Za-z0-9]{8,})", order.note or "", re.I)
-        if not m:
+        own = ((order.raw or {}).get("retoure") or {}).get("nummer")
+        if not m and not own:
             raise RuntimeError("About You verlangt die Retouren-Sendungsnummer: in der Bestellung als Notiz "
                                "„Retoure: <Nummer>“ speichern")
         batch = self._req("POST", "/orders/ship", json={"items": [{
             "order_items": ids, "carrier_key": self._carrier(order.ship_country),
-            "shipment_tracking_key": tracking_number, "return_tracking_key": m.group(1)}]})["batchRequestId"]
+            "shipment_tracking_key": tracking_number, "return_tracking_key": m.group(1) if m else own}]})["batchRequestId"]
         for _ in range(5):
             res = self._req("GET", "/results/ship-orders", params={"batch_request_id": batch})
             if res["status"] == "completed" and all(i["success"] for i in res["items"]):

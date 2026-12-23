@@ -35,9 +35,9 @@ from . import accounting as buchhaltung
 from . import anmeldung
 from . import zahlungen
 from . import lager
-from . import protokoll
+from . import mailer, protokoll
 from . import warnungen
-from .shipping import amazon_versand
+from .shipping import amazon_versand, retouren
 from . import produktdaten
 from . import rechte
 from . import datenschutz
@@ -481,6 +481,38 @@ def amazon_buy(order_id: int, service_id: str = Form(...), offer_id: str = Form(
     except Exception as e:
         return _back(f"/bestellung/{order_id}", e)
     return RedirectResponse(f"/bestellung/{order_id}", 303)
+
+
+@app.post("/bestellung/{order_id}/retourenlabel", dependencies=[Depends(auth)])
+def return_label(order_id: int, aktion: str = Form("erstellen")):
+    from .models import MailLog
+    try:
+        path = retouren.create_return_label(cfg, order_id)
+        msg = "Retourenlabel erstellt"
+        if aktion == "mail":
+            with SessionLocal() as s:
+                o = s.scalar(select(Order).options(selectinload(Order.company)).where(Order.id == order_id))
+                subject = f"Ihr Rücksendeetikett zur Bestellung {o.external_id}"
+                mailer.send(cfg, o.company.key, o.buyer_email, subject,
+                            f"Guten Tag {o.ship_name},\n\nim Anhang finden Sie das Rücksendeetikett. Bitte drucken Sie es aus "
+                            f"und kleben Sie es auf das Paket.\n\nFreundliche Grüße\n{o.company.name}",
+                            attachments=[("Ruecksendeetikett.pdf", path.read_bytes(), "application/pdf")])
+                s.add(MailLog(order_id=o.id, template="retourenlabel", to=o.buyer_email, subject=subject))
+                s.commit()
+            msg = "Retourenlabel per E-Mail gesendet"
+    except Exception as e:
+        return _back(f"/bestellung/{order_id}", e)
+    return RedirectResponse(f"/bestellung/{order_id}?msg=" + quote(msg), 303)
+
+
+@app.get("/bestellung/{order_id}/retourenlabel.pdf", dependencies=[Depends(auth)])
+def return_label_pdf(order_id: int):
+    with SessionLocal() as s:
+        o = s.get(Order, order_id)
+        info = (o.raw or {}).get("retoure") if o else None
+    if not info or not Path(info["datei"]).exists():
+        raise HTTPException(404)
+    return FileResponse(info["datei"], media_type="application/pdf")
 
 
 @app.post("/bestellung/{order_id}/label", dependencies=[Depends(auth)])
@@ -1187,6 +1219,11 @@ async def po_save(request: Request, po_id: int):
         except (einkauf.PurchaseError, ValueError) as e:
             return _back(f"/einkauf/{po_id}", e)
     return _back(f"/einkauf/{po_id}?ok=Gespeichert")
+
+
+@app.exception_handler(einkauf.PurchaseError)
+def purchase_error(request: Request, e: einkauf.PurchaseError):
+    return Response(str(e), status_code=404, media_type="text/plain; charset=utf-8")
 
 
 @app.get("/einkauf/{po_id}/pdf", dependencies=[Depends(auth)])
@@ -2143,7 +2180,9 @@ async def dhl_save(request: Request):
             "sandbox": f.get("sandbox") == "ja",
             "billing_numbers": {p: f.get(f"bn_{p}").strip() for p in PRODUCT_KEYS if (f.get(f"bn_{p}") or "").strip()},
             "shipper": {"name1": f.get("s_name1", ""), "addressStreet": f.get("s_street", ""), "addressHouse": f.get("s_house", ""),
-                        "postalCode": f.get("s_zip", ""), "city": f.get("s_city", ""), "country": "DEU", "email": f.get("s_email", "")},
+                        "postalCode": f.get("s_zip", ""), "city": f.get("s_city", ""), "country": "DEU", "email": f.get("s_email", ""),
+                        "phone": f.get("s_phone", "")},
+            "return_receiver": (f.get("return_receiver") or "").strip() or "deu",
             "product_domestic": f.get("product_domestic", "V01PAK"), "product_international": f.get("product_international", "V53WPAK"),
             "default_weight_g": int(f.get("default_weight_g") or 500), "packaging_weight_g": int(f.get("packaging_weight_g") or 50),
             "print_format": (f.get("print_format") or "").strip() or None, "send_email": f.get("send_email") == "ja"}

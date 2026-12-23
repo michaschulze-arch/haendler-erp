@@ -45,7 +45,8 @@ def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder, pend
     o.total, o.currency = n.total, n.currency
     o.is_prime, o.fulfilled_by_channel = n.is_prime, n.fulfilled_by_channel
     if o.anonymised_at is None:  # gelöschte Kundendaten nicht wieder einlesen
-        o.raw = n.raw
+        # eigene Vermerke (gekauftes Label, Retoure, Erstattung) beim Abruf behalten
+        o.raw = {**(n.raw or {}), **{k: v for k, v in (o.raw or {}).items() if k in ("amazon_versand", "erstattung", "retoure")}}
     for f in ADDRESS_FIELDS if o.anonymised_at is None else ():  # Adressen nur überschreiben, wenn etwas geliefert wurde
         val = getattr(n, f)
         if val or is_new:

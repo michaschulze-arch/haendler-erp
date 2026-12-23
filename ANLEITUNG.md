@@ -495,6 +495,33 @@ Einkaufswert der vorgeschlagenen Mengen.
 - **Billbee:** `python -m app.cli billbee-archiv --firma <schlüssel>` und danach `auswertung-aufbauen`.
 - **Tricoma, JTL-Wawi:** Verkäufe als CSV ausgeben, unter **Einkaufsplanung → Alte Verkäufe einlesen** hochladen.
 
+## Pflichtangaben, Retourenlabels, Inventur, Warnungen
+
+**Pflichtangaben je Artikel** (Lager → Artikel): Hersteller und ggf. verantwortliche Person in der EU (GPSR),
+Material, Pflege, Sicherheitshinweise, Ursprungsland, Zolltarifnummer. Mit dem Haken „auf alle Artikel der Marke“
+pflegen Sie jede Marke nur einmal. Im eigenen Shop stehen die Angaben beim Produkt. In andere Kanäle kommen sie
+nur als Text in der Beschreibung, wenn Sie den Stamm-Inhalt übernehmen und übertragen. **Die eigenen GPSR-Felder
+von Amazon, eBay, Otto und Co. werden noch nicht befüllt** – dafür vorerst „Pflichtangaben als CSV“ (im Lager) nutzen.
+
+**Firmendaten** (Einstellungen → Firma): EORI, LUCID-Nummer, duales System, Verpackungsgewicht je Paket. Diese
+Nummern werden gespeichert, aber noch an keine Schnittstelle übergeben. Unter Auswertungen → Verpackungsmengen
+steht eine Schätzung je Jahr aus den hier erstellten DHL-Labels.
+
+**DHL-Retourenlabel:** Bei DHL „Retoure“ buchen und in der Entwickler-App die Returns-API freischalten. Im
+DHL-Konto den Retourenempfänger eintragen (Name aus dem Geschäftskundenportal, oft „deu“). Dann in der
+versendeten Bestellung „Retourenlabel erstellen“ oder per E-Mail senden. Bei About You entsteht es automatisch
+mit dem Versandlabel. Nur EU; für die Schweiz usw. braucht es Zollangaben.
+
+**Versand über Amazon kaufen** (Prime): in der Amazon-Bestellung Gewicht und Paketmaße eingeben, Angebot wählen.
+Die App braucht dafür die passende Versand-Rolle. Beim ersten echten Label in Seller Central prüfen, dass die
+Bestellung als versendet erscheint.
+
+**Inventur** (Lager → Inventur): EAN oder SKU scannen, am Ende „Differenzen buchen“.
+
+**Warnungen:** Fällt ein Abruf, eine Versandmeldung oder die Sicherung aus, kommt höchstens einmal am Tag eine
+E-Mail (Einstellungen → Firma → „Warnungen an“; der SMTP-Server muss eingetragen sein). Ist der ganze Server
+aus, kann er nicht selbst warnen.
+
 ## Was als Nächstes kommt
 
 - Monatlicher Abruf der Marktplatz-Abrechnungen (Amazon, eBay, OTTO, PayPal) ins Monatspaket

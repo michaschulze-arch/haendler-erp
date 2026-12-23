@@ -66,7 +66,7 @@ def test_aboutyou_versand_braucht_retourennummer():
         return httpx.Response(200, json={"status": "completed", "items": [{"success": True}]})
 
     c = AboutYouConnector({"api_key": "p.s", "carrier_key": "DHL_DE"}, client=client(handler))
-    order = NS(external_id="A1", ship_country="DE", note="")
+    order = NS(external_id="A1", ship_country="DE", note="", raw={})
     with pytest.raises(RuntimeError, match="Retouren"):
         c.report_shipment(order, "00340434", datetime.utcnow(), "DHL", "", {})
     assert not posted

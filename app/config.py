@@ -39,6 +39,7 @@ class DhlAccountConfig:
     packaging_weight_g: int = 50
     print_format: str | None = None
     send_email: bool = False   # E-Mail an DHL für Paketankündigung (nur mit Einwilligung)
+    return_receiver: str = "deu"  # Name des Retourenempfängers im DHL-Geschäftskundenportal
 
 
 @dataclass

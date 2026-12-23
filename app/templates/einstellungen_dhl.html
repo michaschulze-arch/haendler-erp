@@ -28,6 +28,8 @@ Zum Ausprobieren „Testsystem“ anhaken – mit den Testdaten von DHL kosten L
   <label>PLZ<input name="s_zip" value="{{ sp.get('postalCode','') }}"></label>
   <label>Ort<input name="s_city" value="{{ sp.get('city','') }}"></label>
   <label>E-Mail<input name="s_email" value="{{ sp.get('email','') }}"></label>
+  <label>Telefon<input name="s_phone" value="{{ sp.get('phone','') }}"></label>
+  <label>Retourenempfänger (Name im DHL-Geschäftskundenportal)<input name="return_receiver" value="{{ d.return_receiver if d else 'deu' }}"></label>
   <label>Standardgewicht (g)<input name="default_weight_g" type="number" value="{{ d.default_weight_g if d else 500 }}"></label>
   <label>Verpackung (g)<input name="packaging_weight_g" type="number" value="{{ d.packaging_weight_g if d else 50 }}"></label>
   <label>Druckformat (optional)<input name="print_format" value="{{ d.print_format or '' if d else '' }}" placeholder="z. B. 910-300-700"></label>

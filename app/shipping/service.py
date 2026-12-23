@@ -73,6 +73,10 @@ def create_label(cfg: Config, order_id: int, dhl_key: str | None = None,
         o.status, o.tracking_reported, o.last_error = "label_erstellt", False, None
         s.commit()
         log.info("Label %s für %s (%s, %s g)", res.shipment_no, o.external_id, dhl.key, weight)
+    if any(a.key == o.account_key and a.channel == "aboutyou" for a in cfg.accounts) \
+            and "retoure:" not in (o.note or "").lower():
+        from .retouren import attach_to_shipment
+        attach_to_shipment(cfg, order_id)
     if cfg.invoice_on_label:
         _invoice_after_label(cfg, order_id)
     return path

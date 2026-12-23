@@ -58,6 +58,8 @@ def anonymise(s, o: Order) -> None:
         raise DatenschutzError(f"{o.external_id}: offene Retoure – erst abschließen")
     for f in PERSONAL:
         setattr(o, f, "")
+    if (o.raw or {}).get("retoure"):
+        Path(o.raw["retoure"]["datei"]).unlink(missing_ok=True)
     o.raw = {k: v for k, v in (o.raw or {}).items() if k in KEEP_RAW}
     if o.label_path:
         Path(o.label_path).unlink(missing_ok=True)  # das Label trägt die Anschrift

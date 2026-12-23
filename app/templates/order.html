@@ -124,6 +124,13 @@
   </div>
   <div class="card">
     <strong>Retoure</strong>
+    {% set rl = (o.raw or {}).get('retoure') %}
+    {% if rl %}<p>DHL-Retourenlabel: {{ rl.nummer }} · <a href="/bestellung/{{ o.id }}/retourenlabel.pdf" target="_blank">drucken</a></p>{% endif %}
+    {% if dhl_accounts and o.status in ("versendet", "label_erstellt") and o.ship_street %}
+    <form method="post" action="/bestellung/{{ o.id }}/retourenlabel" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      {% if not rl %}<button class="btn-light" name="aktion" value="erstellen">Retourenlabel erstellen</button>{% endif %}
+      {% if o.buyer_email %}<button class="btn-light" name="aktion" value="mail">per E-Mail an den Kunden</button>{% endif %}
+    </form>{% endif %}
     {% for r in returns %}<p><a href="/retoure/{{ r.id }}">Retoure vom {{ r.created_at|lokal('%d.%m.%Y') }}</a> · {{ r.status }}</p>{% endfor %}
     {% if o.status in ("versendet", "label_erstellt") %}<p><a class="btn btn-light" href="/retoure/neu?order_id={{ o.id }}">Retoure anlegen</a></p>
     {% elif not returns %}<p class="muted">Erst nach dem Versand möglich.</p>{% endif %}
