@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 
 from .config import Config
 from .connectors import CONNECTORS, get_connector
+from .lager import RESERVED
 from .models import Company, Listing, Order, OrderItem, Product, StockSyncState
 
 log = logging.getLogger("bestand")
@@ -23,7 +24,7 @@ def plan(cfg: Config, s, account_key: str) -> list[dict]:
     company = s.scalar(select(Company).where(Company.key == acc.company))
     reserved = dict(s.execute(
         select(OrderItem.sku, func.sum(OrderItem.quantity)).join(Order)
-        .where(Order.company_id == company.id, Order.status.in_(("neu", "zahlung_offen")))
+        .where(Order.company_id == company.id, Order.status.in_(RESERVED))
         .group_by(OrderItem.sku)).all())
     products = s.scalars(select(Product).where(Product.company_id == company.id,
                                                Product.sync_stock.is_(True)).order_by(Product.sku)).all()

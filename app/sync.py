@@ -8,6 +8,7 @@ from .config import Config
 from .connectors import get_connector
 from .connectors.base import NOrder
 from .db import SessionLocal
+from .lager import RESERVED, set_order_booked
 from .models import Company, Order, OrderItem, Product, SyncState
 
 log = logging.getLogger("sync")
@@ -26,7 +27,8 @@ def ensure_companies(cfg: Config):
         s.commit()
 
 
-def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder, pending: list | None = None) -> bool:
+def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder, pending: list | None = None,
+            known: bool = False) -> bool:
     """Speichert eine Bestellung. Gibt True zurück, wenn sie neu war."""
     o = s.scalar(select(Order).where(Order.account_key == account_key,
                                      Order.external_id == n.external_id))
@@ -38,6 +40,7 @@ def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder, pend
         if channel != "billbee":
             _takeover_from_billbee(s, company, o, n)
 
+    was = o.status
     o.channel_status = n.channel_status
     o.total, o.currency = n.total, n.currency
     o.is_prime, o.fulfilled_by_channel = n.is_prime, n.fulfilled_by_channel
@@ -68,6 +71,11 @@ def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder, pend
                                                              Product.sku == it.sku)):
                 s.add(Product(company_id=company.id, sku=it.sku, name=it.title))
                 s.flush()
+    # außerhalb verschickt oder an der Kasse verkauft: Ware ist weg. Nicht beim ersten Abruf eines Kontos,
+    # sonst würden alte Verkäufe den gerade übernommenen Bestand ein zweites Mal mindern.
+    if o.status in ("versendet", "laden") and ((known and n.in_store) if is_new else was in RESERVED):
+        s.flush()
+        set_order_booked(s, o, True, "Im Laden verkauft" if o.status == "laden" else "Versand (extern)")
     if is_new and o.status == "neu":  # Automatik-Regeln nur für neue, offene Bestellungen
         from .rules import apply_rules
         s.flush()
@@ -116,10 +124,11 @@ def sync_account(cfg: Config, account_key: str) -> str:
         # 15 Minuten Überlappung, damit nichts zwischen zwei Abrufen verloren geht
         since = (state.last_sync - timedelta(minutes=15)) if state.last_sync \
             else started - timedelta(days=cfg.initial_days)
+        known = state.last_sync is not None
         try:
             orders = get_connector(acc.channel, acc.credentials).fetch_orders(since)
             pending: list = []
-            new = sum(_upsert(s, company, acc.key, acc.channel, n, pending) for n in orders)
+            new = sum(_upsert(s, company, acc.key, acc.channel, n, pending, known) for n in orders)
             state.last_sync, state.last_error, state.last_count = started, None, len(orders)
             s.commit()
             run_followups(cfg, pending)

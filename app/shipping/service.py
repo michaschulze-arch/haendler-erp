@@ -8,6 +8,7 @@ from pypdf import PdfWriter
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from ..lager import set_order_booked
 from ..config import Config, dhl_for_account
 from ..connectors import get_connector
 from ..db import SessionLocal
@@ -39,13 +40,6 @@ def order_weight(s, order, dhl) -> int:
     return w + dhl.packaging_weight_g
 
 
-def _book_stock(s, order, sign: int):
-    prods = _products(s, order)
-    for i in order.items:
-        if i.sku in prods:
-            prods[i.sku].stock += sign * i.quantity
-
-
 def create_label(cfg: Config, order_id: int, dhl_key: str | None = None,
                  product: str | None = None, weight_g: int | None = None) -> Path:
     with SessionLocal() as s:
@@ -75,8 +69,8 @@ def create_label(cfg: Config, order_id: int, dhl_key: str | None = None,
         path.write_bytes(res.pdf)
         o.tracking_number, o.dhl_account, o.dhl_product = res.shipment_no, dhl.key, product
         o.label_path, o.label_created_at = str(path), datetime.utcnow()
+        set_order_booked(s, o, True, "Versand")
         o.status, o.tracking_reported, o.last_error = "label_erstellt", False, None
-        _book_stock(s, o, -1)
         s.commit()
         log.info("Label %s für %s (%s, %s g)", res.shipment_no, o.external_id, dhl.key, weight)
     if cfg.invoice_on_label:
@@ -111,7 +105,7 @@ def cancel_label(cfg: Config, order_id: int):
         if not dhl:
             raise DhlError(f"DHL-Konto {o.dhl_account} nicht mehr in config.yaml")
         DhlClient(dhl, transport=dhl_transport).cancel_label(o.tracking_number)
-        _book_stock(s, o, +1)
+        set_order_booked(s, o, False, "Label storniert")
         o.status, o.tracking_number, o.label_path, o.last_error = "neu", None, None, None
         s.commit()
 

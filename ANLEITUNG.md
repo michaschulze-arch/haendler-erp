@@ -138,6 +138,10 @@ Jeder Kanal lässt sich mehrfach verbinden (z. B. drei Amazon-Konten).
 - **JTL-Wawi / JTL-Shop:** Lizenz „JTL-Wawi API“, Server und Wawi-Rechner per VPN verbinden, dann
   `docker compose exec app python -m app.cli jtl-registrieren --url http://<rechner>:<port>`.
 
+### Lager
+Unter **Artikel & Lager → Lagerjournal** steht jede Bestandsänderung (Versand, Ladenverkauf, Retoure, Wareneingang,
+Korrektur, Import), dazu der Warenwert zum Einkaufspreis und ein CSV-Export für die Buchhaltung.
+
 ### Zahlungen und Storno
 - **Zahlungen:** Kontoauszug als CAMT.053 hochladen; passende Vorkasse-Bestellungen werden bezahlt gesetzt.
 - **Stornieren und erstatten** (eigener Shop, vor dem Versand): erstattet PayPal/Stripe und erstellt die

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -26,12 +26,13 @@ from sqlalchemy.orm import selectinload
 from .config import dhl_for_account, load_config
 from .db import SessionLocal, init_db
 from .connectors import CAPABILITY_LABELS, CONNECTORS, get_connector
-from .models import (Company, Invoice, Listing, Order, ShopPage, OrderItem, Product, PurchaseOrder, Supplier,
+from .models import (StockMovement, Company, Invoice, Listing, Order, ShopPage, OrderItem, Product, PurchaseOrder, Supplier,
                      SyncState, EbayKontoloeschung, PurchaseOrderItem, SalesLine)
 from . import content as inhalte
 from . import accounting as buchhaltung
 from . import anmeldung
 from . import zahlungen
+from . import lager
 from . import importer
 from . import security as sicher
 from . import settings as einst
@@ -39,8 +40,6 @@ from . import tracking as sendung
 from . import stock_sync as bestand
 from . import invoicing as rechnung
 from . import purchasing as einkauf
-import re
-from fastapi.responses import Response
 from .shipping import service as versand
 from .shipping.dhl import PRODUCTS
 from .sync import ensure_companies, sync_all
@@ -63,7 +62,6 @@ templates.env.filters["lokal"] = lokal
 scheduler = BackgroundScheduler(timezone="Europe/Berlin")
 sync_lock = threading.Lock()
 
-OPEN_STATUSES = ("neu", "zahlung_offen")
 IMPORT_DIR = versand.DATA_DIR / "import"
 STATUS_LABELS = {"neu": "Offen", "label_erstellt": "Label erstellt", "versendet": "Versendet",
                  "storniert": "Storniert", "fba": "Versand durch Amazon", "laden": "Im Laden verkauft",
@@ -427,6 +425,10 @@ def set_status(order_id: int, status: str = Form(...)):
         raise HTTPException(400)
     with SessionLocal() as s:
         o = s.get(Order, order_id)
+        if status in lager.GONE:
+            lager.set_order_booked(s, o, True, "Status von Hand")
+        else:
+            lager.set_order_booked(s, o, False, "Status von Hand")
         o.status = status
         s.commit()
     return RedirectResponse(f"/bestellung/{order_id}", 303)
@@ -753,7 +755,7 @@ def return_received(rid: int):
                     if it.get("restock") and it.get("sku"):
                         p = s.scalar(select(Product).where(Product.company_id == o.company_id, Product.sku == it["sku"]))
                         if p:
-                            p.stock += int(it["qty"])
+                            lager.book(s, p, int(it["qty"]), "Retoure", o.external_id)
                 r.restocked = True
             s.commit()
             m = kundenmail.send(cfg, s, o, "retoure_eingang", only_auto=True)
@@ -829,7 +831,7 @@ def stock(request: Request, company: str = "", only_low: bool = False, group: st
           q: str = "", supplier: str = ""):
     with SessionLocal() as s:
         reserved_q = (select(OrderItem.sku, Order.company_id, func.sum(OrderItem.quantity))
-                      .join(Order).where(Order.status.in_(OPEN_STATUSES))
+                      .join(Order).where(Order.status.in_(lager.RESERVED))
                       .group_by(OrderItem.sku, Order.company_id))
         reserved = {(sku, cid): int(n) for sku, cid, n in s.execute(reserved_q).all()}
         stmt = select(Product).options(selectinload(Product.supplier)).join(Company)
@@ -883,7 +885,8 @@ async def product_save(request: Request, product_id: int):
         p = s.get(Product, product_id)
         for field in ("name", "ean", "brand", "group", "supplier_sku"):
             setattr(p, field, (f.get(field) or "").strip())
-        for field in ("stock", "min_stock", "reorder_qty", "weight_g"):
+        lager.set_stock(s, p, int(f.get("stock") or 0), "Korrektur von Hand")
+        for field in ("min_stock", "reorder_qty", "weight_g"):
             setattr(p, field, int(f.get(field) or 0))
         p.purchase_price = float((f.get("purchase_price") or "0").replace(",", "."))
         p.supplier_id = int(f["supplier_id"]) if f.get("supplier_id") else None
@@ -895,6 +898,43 @@ async def product_save(request: Request, product_id: int):
         p.slug = laden.slugify(f.get("slug") or "") if f.get("slug") else ""
         s.commit()
     return RedirectResponse(f"/lager/artikel/{product_id}?ok=Gespeichert", 303)
+
+
+def _movements(s, sku: str, limit: int | None):
+    stmt = select(StockMovement, Company.name).join(Company, Company.id == StockMovement.company_id)
+    if sku:
+        stmt = stmt.where(StockMovement.sku == sku.strip())
+    return s.execute(stmt.order_by(StockMovement.id.desc()).limit(limit)).all()
+
+
+@app.get("/lager/journal", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def stock_journal(request: Request, sku: str = ""):
+    with SessionLocal() as s:
+        rows = _movements(s, sku, 500)
+        products = s.scalars(select(Product).where(Product.stock > 0)).all()
+    value = sum(p.stock * float(p.purchase_price or 0) for p in products)
+    missing = sum(1 for p in products if not p.purchase_price)
+    return render(request, "lagerjournal.html", rows=rows, sku=sku, value=value, missing=missing)
+
+
+@app.get("/lager/journal.csv", dependencies=[Depends(auth)])
+def stock_journal_csv(sku: str = ""):
+    import csv
+    import io
+
+    def safe(v: str) -> str:  # Excel soll Texte nie als Formel ausführen
+        return "'" + v if v[:1] in ("=", "+", "-", "@") else v
+
+    with SessionLocal() as s:
+        rows = _movements(s, sku, None)
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["Zeit (UTC)", "Firma", "SKU", "Vorgang", "Beleg", "Menge", "Bestand danach"])
+    for m, company in rows:
+        w.writerow([m.created_at.strftime("%d.%m.%Y %H:%M"), safe(company), safe(m.sku), m.reason, safe(m.ref),
+                    m.qty, m.stock_after])
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="lagerjournal.csv"'})
 
 
 @app.get("/lieferanten", response_class=HTMLResponse, dependencies=[Depends(auth)])

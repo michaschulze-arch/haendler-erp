@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from .config import CompanyConfig, Config
+from .lager import book
 from .models import (Company, Order, OrderItem, Product, PurchaseOrder,
                      PurchaseOrderItem, Supplier)
 
@@ -255,7 +256,7 @@ def receive(s, po_id: int, received: dict[int, int]):
             continue
         item.qty_received += n
         if item.product_id:
-            s.get(Product, item.product_id).stock += n
+            book(s, s.get(Product, item.product_id), n, "Wareneingang", f"Einkauf {po.id}")
     done = all(i.qty_received >= i.qty_ordered for i in po.items)
     po.status = "geliefert" if done else "teilgeliefert"
     s.commit()

@@ -67,6 +67,7 @@ class Order(Base):
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     invoice_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
     invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stock_booked: Mapped[bool] = mapped_column(Boolean, default=False)  # Ware schon abgebucht
     payment_method: Mapped[str] = mapped_column(String(30), default="")   # paypal, stripe, vorkasse ...
     payment_ref: Mapped[str] = mapped_column(String(200), default="")
     packed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # an der Packstation fertig
@@ -170,6 +171,19 @@ class PurchaseOrderItem(Base):
     qty_ordered: Mapped[int] = mapped_column(Integer, default=0)
     qty_received: Mapped[int] = mapped_column(Integer, default=0)
     po: Mapped[PurchaseOrder] = relationship(back_populates="items")
+
+
+class StockMovement(Base):
+    """Lagerjournal: jede Bestandsänderung."""
+    __tablename__ = "stock_movements"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    sku: Mapped[str] = mapped_column(String(100), index=True)
+    qty: Mapped[int] = mapped_column(Integer)
+    stock_after: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(50))
+    ref: Mapped[str] = mapped_column(String(200), default="")
 
 
 class InvoiceCounter(Base):

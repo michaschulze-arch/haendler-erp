@@ -11,6 +11,7 @@ import re
 
 from sqlalchemy import select
 
+from .lager import set_stock
 from .models import Product, Supplier
 
 ALIASES = {
@@ -143,7 +144,7 @@ def apply(s, company_id: int, recs: list[dict], overwrite_stock: bool) -> dict:
             if field in r:
                 setattr(p, field, r[field][:500] if isinstance(r[field], str) else r[field])
         if "stock" in r and (overwrite_stock or p.id is None):
-            p.stock = r["stock"]
+            set_stock(s, p, r["stock"], "Import")
             p.sync_stock = True  # Bestand kommt aus einer gepflegten Quelle
         if r.get("supplier"):
             sup = suppliers.get(r["supplier"].lower())
@@ -248,7 +249,7 @@ def package_apply(s, company_id: int, products: list[dict], save_image, take_sto
                 if i == 0 and prod.get("handle"):
                     p.slug = prod["handle"]
                 if take_stock and v.get("inventoryQuantity") is not None:
-                    p.stock = max(int(v["inventoryQuantity"]), 0)
+                    set_stock(s, p, max(int(v["inventoryQuantity"]), 0), "Import")
             s.flush()
             if log:
                 log(f"Produkt gespeichert: {prod.get('title', '')[:70]}")

@@ -25,6 +25,7 @@ from sqlalchemy.orm import selectinload
 from . import mailer
 from .config import Config, ShopConfig
 from .db import SessionLocal
+from .lager import RESERVED
 from .models import Company, Order, OrderItem, Product, ShopPage
 from .payments import PROVIDERS, get_provider
 
@@ -117,7 +118,7 @@ def visible_products(s, sh: ShopConfig) -> list[Product]:
 
 def reserved(s, company_id: int) -> dict[str, int]:
     rows = s.execute(select(OrderItem.sku, func.sum(OrderItem.quantity)).join(Order)
-                     .where(Order.company_id == company_id, Order.status.in_(("neu", "zahlung_offen")))
+                     .where(Order.company_id == company_id, Order.status.in_(RESERVED))
                      .group_by(OrderItem.sku)).all()
     return {sku: int(n or 0) for sku, n in rows}
 

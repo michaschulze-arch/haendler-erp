@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from .connectors.base import parse_dt
 from .connectors.billbee import BillbeeApi, _addr
+from .lager import set_stock
 from .models import BillbeeArchive, Product
 
 ARCHIV = Path(os.environ.get("DATA_DIR", "./data")) / "archiv" / "billbee"
@@ -132,6 +133,6 @@ def import_products(api: BillbeeApi, s, company_id: int, take_stock: bool = Fals
         if not row.weight_g and w:
             row.weight_g = int(float(w))  # Billbee: Gramm
         if take_stock and p.get("StockCurrent") is not None:
-            row.stock = max(int(float(p["StockCurrent"])), 0)
+            set_stock(s, row, max(int(float(p["StockCurrent"])), 0), "Import Billbee")
     s.commit()
     return {"neu": neu, "vorhanden": ergaenzt}
