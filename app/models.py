@@ -187,6 +187,18 @@ class StockMovement(Base):
     ref: Mapped[str] = mapped_column(String(200), default="")
 
 
+class ActivityLog(Base):
+    """Wer hat wann was getan."""
+    __tablename__ = "activity_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    user: Mapped[str] = mapped_column(String(80), index=True)
+    action: Mapped[str] = mapped_column(String(100))
+    path: Mapped[str] = mapped_column(String(200), default="")
+    ip: Mapped[str] = mapped_column(String(60), default="")
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class InvoiceCounter(Base):
     """Fortlaufende Rechnungsnummern pro Firma und Jahr (lückenlos)."""
     __tablename__ = "invoice_counters"

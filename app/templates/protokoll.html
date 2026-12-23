@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Protokoll{% endblock %}
+{% block content %}
+<h1>Protokoll</h1>
+<div class="card"><strong>Gerade angemeldet</strong> <span class="muted">(in den letzten 15 Minuten aktiv)</span>
+  {% for o in online %}<div>{{ o.user }} · zuletzt {{ o.seit|lokal('%H:%M') }} Uhr · {{ o.ip }}</div>{% else %}<div class="muted">niemand</div>{% endfor %}</div>
+<form class="filters" method="get">
+  <select name="benutzer" onchange="this.form.submit()"><option value="">Alle Benutzer</option>
+    {% for u in users %}<option {{ 'selected' if benutzer == u }}>{{ u }}</option>{% endfor %}</select>
+</form>
+<div class="table-wrap"><table><tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th><th class="hide-m">Seite</th><th class="hide-m">IP</th></tr>
+  {% for r in rows %}<tr><td>{{ r.at|lokal('%d.%m.%Y %H:%M:%S') }}</td><td>{{ r.user }}</td>
+    <td>{{ r.action }}{% if not r.ok %} <span style="color:var(--red)">fehlgeschlagen</span>{% endif %}</td>
+    <td class="hide-m muted">{{ r.path }}</td><td class="hide-m muted">{{ r.ip }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Noch keine Einträge.</td></tr>{% endfor %}</table></div>
+{% endblock %}

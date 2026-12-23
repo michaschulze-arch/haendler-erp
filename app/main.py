@@ -27,13 +27,14 @@ from sqlalchemy.orm import selectinload
 from .config import dhl_for_account, load_config
 from .db import SessionLocal, init_db
 from .connectors import CAPABILITY_LABELS, CONNECTORS, get_connector
-from .models import (StockMovement, Company, Invoice, Listing, Order, ShopPage, OrderItem, Product, PurchaseOrder, Supplier,
+from .models import (ActivityLog, StockMovement, Company, Invoice, Listing, Order, ShopPage, OrderItem, Product, PurchaseOrder, Supplier,
                      SyncState, EbayKontoloeschung, PurchaseOrderItem, SalesLine)
 from . import content as inhalte
 from . import accounting as buchhaltung
 from . import anmeldung
 from . import zahlungen
 from . import lager
+from . import protokoll
 from . import importer
 from . import security as sicher
 from . import settings as einst
@@ -89,6 +90,7 @@ async def lifespan(app):
     init_db()
     ensure_companies(cfg)
     with SessionLocal() as s:
+        protokoll.cleanup(s)
         einst.apply(cfg, s)  # Einstellungen aus der Oberfläche
     scheduler.add_job(run_sync, "interval", minutes=cfg.sync_interval_minutes,
                       id="sync", max_instances=1, coalesce=True)
@@ -131,6 +133,10 @@ async def shop_domains(request: Request, call_next):
         return Response("Anfrage abgelehnt (fremde Herkunft).", status_code=403)
     response = await call_next(request)
     p = request.scope["path"]
+    user = getattr(request.state, "user", "")
+    if user and request.method == "POST":  # jede Änderung eines angemeldeten Benutzers festhalten
+        with SessionLocal() as s:
+            protokoll.add(s, user, protokoll.label(p), p, sicher.client_ip(request), response.status_code < 400)
     sicher.security_headers(response, admin=not (p.startswith(("/shop/", "/sendung", "/media/")) or request.scope.get("shop_host")))
     return response
 
@@ -196,6 +202,7 @@ def auth(request: Request):
         raise HTTPException(401, "Bitte neu anmelden.")
     role = acc[0]
     request.state.user, request.state.role = data["u"], role
+    protokoll.seen(data["u"], sicher.client_ip(request))
     if role == "lager" and request.url.path != "/" and not request.url.path.startswith(LAGER_PATHS):
         raise HTTPException(403, "Kein Zugriff – dieser Bereich ist nur für Administratoren.")
 
@@ -216,6 +223,9 @@ def _login_page(request: Request, step: str, status: int = 200, **ctx):
 
 def _start_session(request: Request, resp, user: str):
     data = {"u": user, "p": _account(user)[1]}
+    with SessionLocal() as s:
+        protokoll.add(s, user, "Angemeldet", "/login", sicher.client_ip(request))
+    protokoll.seen(user, sicher.client_ip(request))
     if cfg.two_factor:
         with SessionLocal() as s:
             data["sid"] = anmeldung.state(cfg, s, user).get("sid")
@@ -242,6 +252,8 @@ def login(request: Request, user: str = Form(""), password: str = Form("")):
         and secrets.compare_digest(password.encode(), cfg.web_password.encode())
     if not admin and (user == cfg.web_user or not _user_ok(user, password)):
         sicher.login_failed(ip)
+        with SessionLocal() as s:
+            protokoll.add(s, user or "?", "Anmeldung: falsches Passwort", "/login", ip, False)
         return _login_page(request, "password", 401, error="Benutzer oder Passwort falsch.")
     if not cfg.two_factor:
         return _start_session(request, RedirectResponse("/", 303), user)
@@ -281,6 +293,8 @@ def login_code(request: Request, code: str = Form("")):
     if not ok:
         sicher.login_failed(ip)
         sicher.login_failed(f"code:{user}")
+        with SessionLocal() as s:
+            protokoll.add(s, user, "Anmeldung: falscher Code", "/login/code", ip, False)
         return _login_page(request, status=401, error="Der Code stimmt nicht.", **retry)
     sicher.login_ok(ip)
     sicher.login_ok(f"code:{user}")
@@ -293,6 +307,7 @@ def logout(request: Request):
         with SessionLocal() as s:
             data = anmeldung.state(cfg, s, request.state.user)
             anmeldung.save(cfg, s, request.state.user, {**data, "sid": secrets.token_hex(8)})
+    protokoll.ONLINE.pop(request.state.user, None)
     resp = RedirectResponse("/login", 303)
     resp.delete_cookie(anmeldung.COOKIE)
     return resp
@@ -2095,12 +2110,27 @@ async def shop_settings_save(request: Request):
     return RedirectResponse("/einstellungen?tab=shop&msg=" + quote("Gespeichert"), 303)
 
 
+@app.get("/protokoll", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def activity_page(request: Request, benutzer: str = ""):
+    with SessionLocal() as s:
+        stmt = select(ActivityLog).order_by(ActivityLog.id.desc()).limit(500)
+        if benutzer:
+            stmt = stmt.where(ActivityLog.user == benutzer)
+        rows = s.scalars(stmt).all()
+        users = sorted(u for (u,) in s.execute(select(ActivityLog.user).distinct()).all())
+    return render(request, "protokoll.html", rows=rows, users=users, benutzer=benutzer, online=protokoll.online())
+
+
 @app.post("/einstellungen/benutzer", dependencies=[Depends(auth)])
 async def users_save(request: Request):
     f = await request.form()
     name = re.sub(r"[^a-zA-Z0-9._-]", "", f.get("name", ""))[:40]
     with SessionLocal() as s:
         users = einst.get(cfg, s, "benutzer") or {}
+        if f.get("zuruecksetzen") == "ja" and (name in users or name == cfg.web_user):
+            anmeldung.reset(s, name)
+            return RedirectResponse("/einstellungen?tab=benutzer&msg=" + quote(
+                f"{name}: Authenticator wird beim nächsten Anmelden neu eingerichtet"), 303)
         if f.get("loeschen") == "ja":
             users.pop(name, None)
             anmeldung.reset(s, name)

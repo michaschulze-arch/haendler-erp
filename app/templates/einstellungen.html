@@ -202,10 +202,13 @@
 <div class="card">
   <h3>Mitarbeiter-Zugänge</h3>
   <p class="muted">Rolle <b>Lager</b>: sieht nur Bestellungen, Drucken, Packen und Retouren. Rolle <b>Admin</b>: alles.
-    Der Hauptzugang „{{ admin_name }}“ steht in config.yaml.</p>
+    Der Hauptzugang „{{ admin_name }}“ steht in config.yaml. Jeder meldet sich mit Passwort und Authenticator-App an
+    (Einrichtung beim ersten Anmelden). Wer was getan hat, steht unter <a href="/protokoll">Protokoll</a>.</p>
   <table>{% for n, r in users.items() %}<tr><td>{{ n }}</td><td>{{ 'Admin' if r == 'admin' else 'Lager' }}</td>
     <td><form method="post" action="/einstellungen/benutzer" onsubmit="return confirm('Benutzer löschen?')">
-      <input type="hidden" name="name" value="{{ n }}"><input type="hidden" name="loeschen" value="ja"><button class="btn-light">Löschen</button></form></td></tr>
+      <input type="hidden" name="name" value="{{ n }}"><input type="hidden" name="loeschen" value="ja"><button class="btn-light">Löschen</button></form></td>
+    <td><form method="post" action="/einstellungen/benutzer" onsubmit="return confirm('Authenticator zurücksetzen? Alle Geräte werden abgemeldet.')">
+      <input type="hidden" name="name" value="{{ n }}"><input type="hidden" name="zuruecksetzen" value="ja"><button class="btn-light">Handy verloren</button></form></td></tr>
   {% else %}<tr><td class="muted">Noch keine weiteren Benutzer.</td></tr>{% endfor %}</table>
   <form method="post" action="/einstellungen/benutzer" class="form-grid" style="margin-top:12px">
     <label>Name<input name="name" placeholder="z. B. lager1" required></label>

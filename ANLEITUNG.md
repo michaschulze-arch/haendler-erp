@@ -466,6 +466,11 @@ Für eine neuere Sicherung den Ordner frisch anlegen und vorher im alten `docker
 (löscht die Daten dieser Kopie). Je Firma ein eigener Ordner; gleichzeitig nur eine starten (Port 8000).
 Die Kopie enthält Kundendaten und Zugänge: Festplatte mit BitLocker verschlüsseln.
 
+### Mitarbeiter und Protokoll
+**Einstellungen → Benutzer:** je Mitarbeiter ein eigener Zugang (nie teilen), Rolle „Lager“ oder „Admin“; beim ersten
+Anmelden wird die Authenticator-App verbunden. **Protokoll:** wer gerade angemeldet ist und wer wann was geändert hat
+(Aufbewahrung 1 Jahr). Informieren Sie Ihre Mitarbeiter über die Protokollierung (Datenschutz).
+
 ### Statistik
 **Auswertungen → Statistik**: Tag, Woche und Monat im Vergleich zur Vorwoche, zum Vormonat und zum Vorjahr, filterbar
 nach Firma, Marktplatz und Shop/Anbindung. Die Suche (z. B. „Cap“ oder eine Artikelnummer)
