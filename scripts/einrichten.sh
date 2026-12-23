@@ -40,9 +40,10 @@ else
   systemctl reload caddy
 fi
 
+command -v age >/dev/null || { apt-get update && apt-get install -y age; }
 command -v crontab >/dev/null || apt-get install -y cron
 ( crontab -l 2>/dev/null | grep -v 'scripts/sicherung.sh' || true
-  echo "30 2 * * * bash '$PWD/scripts/sicherung.sh'" ) | crontab -
+  echo "17 * * * * bash '$PWD/scripts/sicherung.sh'" ) | crontab -
 
 echo
 echo "Fertig: https://$DOMAIN"

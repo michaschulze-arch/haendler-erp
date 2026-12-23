@@ -93,6 +93,7 @@ async def lifespan(app):
         from . import auswertung
         with SessionLocal() as s:
             auswertung.refresh_from_orders(s)
+            einkauf.refresh_auto_drafts(s)
     scheduler.add_job(refresh_stats, "interval", minutes=60, id="auswertung", max_instances=1, coalesce=True)
     scheduler.start()
     def first_run():
@@ -339,8 +340,9 @@ def dashboard(request: Request):
                                .group_by(Order.account_key)).all()
         oldest = s.scalar(select(func.min(Order.order_date)).where(Order.status == "neu"))
         sync_errors = s.scalars(select(SyncState).where(SyncState.last_error.is_not(None))).all()
+        po_ready = s.scalar(select(func.count()).where(PurchaseOrder.status == "entwurf", PurchaseOrder.auto.is_(True)))
     names = {a.key: a for a in cfg.accounts}
-    return render(request, "start.html", stats=stats, oldest=oldest, sync_errors=sync_errors,
+    return render(request, "start.html", po_ready=po_ready, stats=stats, oldest=oldest, sync_errors=sync_errors,
                   by_account=sorted(by_account, key=lambda r: -r[1]), names=names,
                   company_names={c.key: c.name for c in cfg.companies})
 
@@ -1042,6 +1044,15 @@ def purchasing(request: Request, fehler: str = ""):
         suppliers = s.scalars(select(Supplier).order_by(Supplier.name)).all()
     return render(request, "einkauf.html", groups=groups, pos=pos, companies=companies,
                   suppliers=suppliers, fehler=fehler)
+
+
+@app.post("/einkauf/vorbereiten", dependencies=[Depends(auth)])
+def po_prepare():
+    from . import auswertung
+    with SessionLocal() as s:
+        auswertung.refresh_from_orders(s)
+        einkauf.refresh_auto_drafts(s)
+    return RedirectResponse("/einkauf", 303)
 
 
 @app.post("/einkauf/entwurf", dependencies=[Depends(auth)])

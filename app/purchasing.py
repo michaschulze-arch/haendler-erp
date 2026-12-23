@@ -6,6 +6,7 @@ nur in der Software; versendet wird erst nach ausdrücklicher Bestätigung.
 import io
 import smtplib
 import ssl
+import threading
 from datetime import datetime
 from email.message import EmailMessage
 
@@ -18,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from .config import CompanyConfig, Config
-from .lager import book
+from .lager import RESERVED, book
 from .models import (Company, Order, OrderItem, Product, PurchaseOrder,
                      PurchaseOrderItem, Supplier)
 
@@ -33,15 +34,17 @@ class PurchaseError(Exception):
 
 def _reserved(s) -> dict:
     q = (select(OrderItem.sku, Order.company_id, func.sum(OrderItem.quantity))
-         .join(Order).where(Order.status.in_(("neu", "zahlung_offen"))).group_by(OrderItem.sku, Order.company_id))
+         .join(Order).where(Order.status.in_(RESERVED)).group_by(OrderItem.sku, Order.company_id))
     return {(sku, cid): int(n) for sku, cid, n in s.execute(q).all()}
 
 
-def _on_order(s) -> dict:
+def _on_order(s, skip_auto: bool = False) -> dict:
     q = (select(PurchaseOrderItem.product_id,
                 func.sum(PurchaseOrderItem.qty_ordered - PurchaseOrderItem.qty_received))
          .join(PurchaseOrder).where(PurchaseOrder.status.in_(OPEN_PO))
          .group_by(PurchaseOrderItem.product_id))
+    if skip_auto:  # die vorbereiteten Entwürfe werden gerade neu berechnet
+        q = q.where((PurchaseOrder.status != "entwurf") | PurchaseOrder.auto.is_not(True))
     return {pid: max(int(n or 0), 0) for pid, n in s.execute(q).all()}
 
 
@@ -124,6 +127,7 @@ def update_draft(s, po_id: int, quantities: dict[int, int], note: str,
             else:
                 item.qty_ordered = quantities[item.id]
     po.note = note
+    po.auto = False  # von Hand bearbeitet: nicht mehr überschreiben
     if add_sku and add_qty > 0:
         p = s.scalar(select(Product).where(Product.company_id == po.company_id,
                                            Product.sku == add_sku.strip()))
@@ -268,3 +272,37 @@ def cancel(s, po_id: int):
         raise PurchaseError("Nur Entwürfe oder noch nicht gelieferte Bestellungen können storniert werden")
     po.status = "storniert"
     s.commit()
+
+
+_auto_lock = threading.Lock()
+
+
+def refresh_auto_drafts(s) -> int:
+    """Bestellentwürfe für alles bereitlegen, was bald ausgeht. Gesendet wird nie etwas.
+    Gibt die Zahl der bereitliegenden automatischen Entwürfe zurück."""
+    from .auswertung import planning
+    with _auto_lock:
+        old = {(po.company_id, po.supplier_id): po for po in s.scalars(
+            select(PurchaseOrder).options(selectinload(PurchaseOrder.items))
+            .where(PurchaseOrder.status == "entwurf", PurchaseOrder.auto.is_(True)))}
+        count = 0
+        for company in s.scalars(select(Company)).all():
+            due = [r for r in planning(s, company.id, skip_auto=True) if r["faellig"] and r["lieferant_id"]]
+            for supplier_id in {r["lieferant_id"] for r in due}:
+                po = old.pop((company.id, supplier_id), None)
+                if po is None:
+                    po = PurchaseOrder(company_id=company.id, supplier_id=supplier_id, auto=True,
+                                       number=_next_number(s, company))
+                    s.add(po)
+                po.items.clear()
+                for r in (r for r in due if r["lieferant_id"] == supplier_id):
+                    p = s.get(Product, r["id"])
+                    po.items.append(PurchaseOrderItem(
+                        product_id=p.id, sku=p.sku, name=p.name, ean=p.ean or "", supplier_sku=p.supplier_sku or "",
+                        unit_price=float(p.purchase_price or 0), qty_ordered=r["vorschlag"]))
+                s.flush()
+                count += 1
+        for po in old.values():  # nicht mehr nötig
+            s.delete(po)
+        s.commit()
+        return count

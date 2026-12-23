@@ -2,6 +2,7 @@
 {% block title %}Übersicht – {{ app_name }}{% endblock %}
 {% block content %}
 <h1>Übersicht</h1>
+{% if po_ready and role != "lager" %}<div class="card"><a href="/einkauf">{{ po_ready }} Lieferantenbestellung(en) liegen zum Prüfen bereit →</a></div>{% endif %}
 {% for e in sync_errors %}
 <div class="msg err">Abruf {{ e.account_key }} fehlgeschlagen: {{ e.last_error[:200] }} – <a href="/abruf">Details</a></div>
 {% endfor %}

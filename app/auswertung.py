@@ -154,10 +154,14 @@ def top_articles(s, von, bis, company_id=None, platform="", limit=100, brand="")
     return out[:limit]
 
 
-def planning(s, company_id=None, supplier_id=None, brand="", lead_days=None, cover_days=60) -> list[dict]:
+SAFETY_DAYS = 14  # Puffer, falls der Lieferant später liefert oder mehr verkauft wird
+
+
+def planning(s, company_id=None, supplier_id=None, brand="", lead_days=None, cover_days=60,
+             skip_auto: bool = False) -> list[dict]:
     """Bestellvorschlag je Artikel: Bedarf für Lieferzeit + gewünschte Reichweite, mit Saisonfaktor aus dem Vorjahr.
     Vorschlag = Bedarf + Mindestbestand − Bestand − bereits bestellt (gerundet auf Nachbestellmenge)."""
-    from .purchasing import _on_order
+    from .purchasing import _on_order, _reserved
     now = datetime.utcnow()
     by_sku, by_ean = _product_index(s, company_id)
     prods = list(by_sku.values())
@@ -174,7 +178,7 @@ def planning(s, company_id=None, supplier_id=None, brand="", lead_days=None, cov
         p = by_sku.get(sku) or by_ean.get(ean)
         if p:
             sales[p.id].append((day, int(qty or 0)))
-    on_order = _on_order(s)
+    on_order, reserved = _on_order(s, skip_auto), _reserved(s)
     out = []
     for p in prods:
         lead = lead_days if lead_days is not None else (p.supplier.lead_time_days if p.supplier else 30)
@@ -192,7 +196,11 @@ def planning(s, company_id=None, supplier_id=None, brand="", lead_days=None, cov
         need = math.ceil(daily * season * days)
         stock = p.stock or 0
         ordered = on_order.get(p.id, 0)
-        suggest = max(0, need + (p.min_stock or 0) - stock - ordered)
+        available = stock - reserved.get((p.sku, p.company_id), 0)
+        suggest = max(0, need + (p.min_stock or 0) - available - ordered)
+        # Jetzt bestellen? Reicht es nicht mehr für Lieferzeit + Sicherheitstage (oder Mindestbestand erreicht)
+        due = bool(suggest) and (daily > 0 or (p.min_stock or 0) > 0) and \
+            available + ordered <= math.ceil(daily * season * (lead + SAFETY_DAYS)) + (p.min_stock or 0)
         step = p.reorder_qty or 10
         if suggest:
             suggest = int(math.ceil(suggest / step) * step)
@@ -200,6 +208,7 @@ def planning(s, company_id=None, supplier_id=None, brand="", lead_days=None, cov
         out.append({"id": p.id, "sku": p.sku, "titel": p.name, "marke": p.brand or "", "bestand": stock, "bestellt": ordered,
                     "v30": last30, "v90": last90, "v365": last365, "tag": round(daily, 2), "saison": round(season, 2),
                     "reichweite": reach, "lieferzeit": lead, "bedarf": need, "vorschlag": suggest,
-                    "lieferant": p.supplier.name if p.supplier else ""})
+                    "lieferant": p.supplier.name if p.supplier else "",
+                    "lieferant_id": p.supplier_id, "faellig": due})
     out.sort(key=lambda r: (r["reichweite"] if r["reichweite"] is not None else 99999, -r["v90"]))
     return out

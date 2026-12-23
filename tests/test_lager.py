@@ -54,3 +54,21 @@ def test_buchen_und_zurueck_mit_journal():
         set_order_booked(s, o, booked, "Test")
     s.flush()
     assert p.stock == 10 and [m.qty for m in s.scalars(select(StockMovement).order_by(StockMovement.id))] == [-2, 2]
+
+
+def test_bestellentwurf_liegt_bereit_und_verdoppelt_sich_nicht():
+    from app import purchasing
+    from app.models import PurchaseOrder, Supplier
+    s, c, p = db()
+    sup = Supplier(name="L", email="l@example.org", lead_time_days=10)
+    s.add(sup)
+    s.flush()
+    p.supplier_id, p.stock, p.min_stock = sup.id, 3, 5
+    s.commit()
+    assert purchasing.refresh_auto_drafts(s) == 1
+    assert purchasing.refresh_auto_drafts(s) == 1
+    [po] = s.scalars(select(PurchaseOrder)).all()
+    assert po.status == "entwurf" and po.auto and po.items[0].qty_ordered == 10
+    p.stock = 500
+    s.commit()
+    assert purchasing.refresh_auto_drafts(s) == 0 and not s.scalars(select(PurchaseOrder)).all()

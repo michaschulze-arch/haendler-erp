@@ -5,3 +5,5 @@ __pycache__/
 data/
 *.private.yaml
 sicherung/
+sicherung-schluessel.pub
+erp-schluessel.txt

@@ -36,7 +36,7 @@ bash scripts/einrichten.sh erp.ihre-domain.de "Ihre Firma GmbH"
 ```
 
 Erzeugt sichere Passwörter, startet die Software mit HTTPS, schaltet „Label + Rechnung in
-einem Klick“ ein und richtet die tägliche Sicherung ein. Danach weiter bei Schritt 4.
+einem Klick“ ein und richtet die stündliche Sicherung ein. Danach weiter bei Schritt 4.
 
 ## 2. Einrichten
 
@@ -141,6 +141,10 @@ Jeder Kanal lässt sich mehrfach verbinden (z. B. drei Amazon-Konten).
 ### Lager
 Unter **Artikel & Lager → Lagerjournal** steht jede Bestandsänderung (Versand, Ladenverkauf, Retoure, Wareneingang,
 Korrektur, Import), dazu der Warenwert zum Einkaufspreis und ein CSV-Export für die Buchhaltung.
+
+Für alles, was bald ausgeht (Lieferzeit des Lieferanten + 14 Tage), legt das System stündlich
+**Bestellentwürfe** unter **Einkauf** bereit. Gesendet wird erst auf Ihren Klick. Ein von Ihnen
+bearbeiteter Entwurf wird nicht mehr automatisch verändert.
 
 ### Zahlungen und Storno
 - **Zahlungen:** Kontoauszug als CAMT.053 hochladen; passende Vorkasse-Bestellungen werden bezahlt gesetzt.
@@ -428,14 +432,28 @@ Neue Version entpacken (config.yaml und .env bleiben erhalten), dann:
 docker compose up -d --build
 ```
 
-## 12. Datensicherung
+## 12. Datensicherung, Reserve-Server und Notfall
 
-```bash
-docker compose exec db pg_dump -U erp erp | gzip > /root/erp-$(date +%F).sql.gz
-```
+**Mehrere Firmen getrennt betreiben:** je Firma ein eigener Server mit eigener Domain, eigenen Passwörtern,
+eigenen API-Schlüsseln und eigenem Sicherungsschlüssel. Die Software ist überall dieselbe. So trifft ein
+Einbruch nur eine Firma.
 
-Am besten täglich per Cronjob und zusätzlich außerhalb des Servers speichern.
-Den Ordner `data/` (Label-PDFs und **Rechnungsarchiv**, 8 Jahre aufbewahren) unbedingt mitsichern.
+**1. Verschlüsseln (einmal je Firma, auf Ihrem eigenen Rechner):** `age-keygen -o erp-schluessel.txt`.
+Die Zeile `age1…` auf dem Server in `sicherung-schluessel.pub` speichern. Die Datei `erp-schluessel.txt`
+**nie** auf den Hauptserver legen; zweimal sicher aufbewahren (ohne sie ist jede Sicherung wertlos).
+
+**2. Sichern:** läuft mit `einrichten.sh` stündlich (`scripts/sicherung.sh`). Von Hand:
+`bash scripts/sicherung.sh`.
+
+**3. Reserve abholen lassen:** Reserve-Server bei einem **anderen Anbieter**, anderes Konto, anderer
+SSH-Schlüssel, keine öffentliche Weboberfläche. Dort stündlich per Cron:
+`bash scripts/abholen.sh backup@hauptserver:/opt/haendler-erp/sicherung/ /srv/sicherungen/firma1`.
+Der Benutzer `backup` braucht nur Leserechte auf den Ordner `sicherung`.
+
+**4. Notfall / Probe:** frischer Ordner aus GitHub, dann
+`bash scripts/wiederherstellen.sh <sicherungsdatei> erp-schluessel.txt` und die Hinweise am Ende befolgen.
+Einmal im Vierteljahr probieren – eine nie getestete Sicherung ist keine. Bei einer Probe die Software
+**nicht** starten, sie würde mit den echten Zugängen arbeiten.
 
 ## Was als Nächstes kommt
 

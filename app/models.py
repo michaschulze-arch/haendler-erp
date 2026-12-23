@@ -152,6 +152,7 @@ class PurchaseOrder(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     sent_to: Mapped[str] = mapped_column(String(300), default="")
+    auto: Mapped[bool] = mapped_column(Boolean, default=False)  # vom System vorbereitet, noch unberührt
     company: Mapped[Company] = relationship()
     supplier: Mapped[Supplier] = relationship()
     items: Mapped[list["PurchaseOrderItem"]] = relationship(back_populates="po",

@@ -2,6 +2,12 @@
 {% block content %}
 {% if fehler %}<div class="msg err">{{ fehler }}</div>{% endif %}
 <h1>Einkauf</h1>
+<div class="card">
+  <p>Für Artikel, die bald ausgehen (Lieferzeit + 14 Tage Puffer), liegen die Bestellungen unten als
+  <strong>Entwurf „automatisch“</strong> bereit. Prüfen, öffnen, absenden – vorher geht nichts raus.
+  Voraussetzung: Jeder Artikel hat einen Lieferanten.</p>
+  <form method="post" action="/einkauf/vorbereiten" class="inline"><button class="btn-light">Jetzt neu berechnen</button></form>
+</div>
 <h3>Bestellvorschläge</h3>
 <p class="muted">Artikel, deren verfügbarer Bestand plus bereits bestellte Menge den Mindestbestand erreicht.
 Es wird nichts automatisch bestellt: Aus einem Vorschlag entsteht zuerst ein Entwurf, den Sie prüfen und selbst absenden.</p>
@@ -46,7 +52,7 @@ Es wird nichts automatisch bestellt: Aus einem Vorschlag entsteht zuerst ein Ent
   <tr><td><a href="/einkauf/{{ po.id }}">{{ po.number }}</a></td><td>{{ po.company.name }}</td>
       <td>{{ po.supplier.name }}</td><td class="num">{{ po.items|sum(attribute='qty_ordered') }}</td>
       <td>{{ po.created_at|lokal('%d.%m.%Y') }}</td>
-      <td><span class="badge">{{ po_labels[po.status] }}</span></td></tr>
+      <td><span class="badge">{{ po_labels[po.status] }}</span>{% if po.auto and po.status == "entwurf" %} <span class="muted">automatisch</span>{% endif %}</td></tr>
   {% else %}
   <tr><td colspan="6" class="muted">Noch keine Bestellungen.</td></tr>
   {% endfor %}
