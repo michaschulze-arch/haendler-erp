@@ -1432,6 +1432,32 @@ def stats_page(request: Request, zeitraum: str = "30", von: str = "", bis: str =
                   von_d=a, bis_d=b - timedelta(days=1))
 
 
+@app.get("/auswertungen/statistik", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def statistics_page(request: Request, ansicht: str = "monat", firma: str = "", kanal: str = "", shop: str = "",
+                    q: str = ""):
+    from . import auswertung as A
+    ansicht = ansicht if ansicht in ("tag", "woche", "monat") else "monat"
+    names = {a.key: a.name for a in cfg.accounts}
+    with SessionLocal() as s:
+        comp = s.scalar(select(Company).where(Company.key == firma)) if firma else None
+        raw = [x for (x,) in s.execute(select(SalesLine.shop).distinct()).all() if x]
+        # gleich benannte Anbindungen (alt aus Billbee, neu direkt) zählen als ein Shop
+        matching = [x for x in raw if names.get(x, x) == shop] if shop else None
+        r = A.statistics(s, ansicht, comp.id if comp else None, kanal, matching, search=q[:100])
+        merged = {}
+        for row in r["shops"]:
+            name = names.get(row["name"], row["name"])
+            m = merged.setdefault(name, {"name": name, "jetzt": 0.0, "vorjahr": 0.0})
+            m["jetzt"] += row["jetzt"]
+            m["vorjahr"] += row["vorjahr"]
+        r["shops"] = sorted(merged.values(), key=lambda m: -m["jetzt"])
+        kanaele = sorted(p for (p,) in s.execute(select(SalesLine.platform).distinct()).all() if p)
+        companies = s.scalars(select(Company).order_by(Company.name)).all()
+    return render(request, "statistik.html", r=r, companies=companies, kanaele=kanaele,
+                  shop_names=sorted({names.get(x, x) for x in raw}),
+                  f={"ansicht": ansicht, "firma": firma, "kanal": kanal, "shop": shop, "q": q[:100]})
+
+
 @app.get("/auswertungen/gewinn", response_class=HTMLResponse, dependencies=[Depends(auth)])
 def profit_page(request: Request, zeitraum: str = "30", firma: str = "", kanal: str = "", mwst: str = "19",
                 gebuehr: str = "0", versand: str = "0", msg: str = ""):

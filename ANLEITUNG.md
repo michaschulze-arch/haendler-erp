@@ -466,6 +466,12 @@ Für eine neuere Sicherung den Ordner frisch anlegen und vorher im alten `docker
 (löscht die Daten dieser Kopie). Je Firma ein eigener Ordner; gleichzeitig nur eine starten (Port 8000).
 Die Kopie enthält Kundendaten und Zugänge: Festplatte mit BitLocker verschlüsseln.
 
+### Statistik
+**Auswertungen → Statistik**: Tag, Woche und Monat im Vergleich zur Vorwoche, zum Vormonat und zum Vorjahr, filterbar
+nach Firma, Marktplatz und Shop/Anbindung. Die Suche (z. B. „Cap“ oder eine Artikelnummer)
+fasst alle passenden Artikel und Varianten zusammen und listet sie einzeln auf. Damit ein Shop über den Wechsel hinweg zusammenhängt, die neue Anbindung
+genauso nennen wie den Shop in Billbee.
+
 ### Gewinn
 **Auswertungen → Gewinn** stellt die Verkaufserlöse den Einkaufspreisen gegenüber (MwSt., Gebühren und Versand
 als Eingabe). Fehlende Einkaufspreise lassen sich dort direkt nachtragen. Unter **Einkaufsplanung** steht der

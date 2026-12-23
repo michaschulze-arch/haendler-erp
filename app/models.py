@@ -362,6 +362,7 @@ class SalesLine(Base):
     source: Mapped[str] = mapped_column(String(10), default="erp")  # billbee | erp
     order_ref: Mapped[str] = mapped_column(String(100), default="", index=True)
     platform: Mapped[str] = mapped_column(String(50), default="")
+    shop: Mapped[str] = mapped_column(String(100), default="")  # Billbee-Shopname bzw. Konto-Schlüssel
     sku: Mapped[str] = mapped_column(String(100), default="", index=True)
     ean: Mapped[str] = mapped_column(String(20), default="", index=True)
     title: Mapped[str] = mapped_column(String(300), default="")

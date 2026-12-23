@@ -10,7 +10,8 @@ from sqlalchemy.orm import selectinload
 from .models import BillbeeArchive, Order, Product, SalesLine
 
 PLATFORM = {"amazon": "Amazon", "otto": "OTTO Market", "ebay": "eBay", "shopify": "Shopify", "shop": "Eigener Shop",
-            "shopware5": "Shopware 5", "kaufland": "Kaufland", "temu": "Temu", "tiktok": "TikTok Shop"}
+            "shopware5": "Shopware 5", "kaufland": "Kaufland", "aboutyou": "About You",
+            "jtlwawi": "JTL", "temu": "Temu", "tiktok": "TikTok Shop"}
 SKIP_STATES = {6, 8}  # Billbee: gelöscht, storniert
 
 
@@ -55,7 +56,7 @@ def _archive_row(row, company_id, batch):
             continue
         p = it.get("Product") or {}
         batch.append(SalesLine(company_id=company_id, day=row.order_date, source="billbee", order_ref=row.order_number,
-                               platform=row.platform or "", sku=(p.get("SKU") or it.get("InvoiceSKU") or "")[:100],
+                               platform=row.platform or "", shop=row.shop or "", sku=(p.get("SKU") or it.get("InvoiceSKU") or "")[:100],
                                ean=str(p.get("EAN") or "")[:20], title=(p.get("Title") or "")[:300],
                                qty=int(float(it.get("Quantity") or 0)), gross=float(it.get("TotalPrice") or 0)))
 
@@ -77,7 +78,8 @@ def refresh_from_orders(s, days: int = 120) -> int:
         platform = (o.channel_status.split(" · ")[0] if o.channel == "billbee" else PLATFORM.get(o.channel, o.channel))
         for i in o.items:
             s.add(SalesLine(company_id=o.company_id, day=o.order_date, source="erp", order_ref=o.external_id,
-                            platform=platform[:50], sku=(i.sku or "")[:100], ean=(eans.get(i.sku) or "")[:20],
+                            platform=platform[:50], sku=(i.sku or "")[:100],
+                            shop=str((o.raw or {}).get("shop") or "" if o.channel == "billbee" else o.account_key)[:100], ean=(eans.get(i.sku) or "")[:20],
                             title=(i.title or "")[:300], qty=int(i.quantity or 0),
                             gross=float(i.unit_price or 0) * int(i.quantity or 0)))
             n += 1
@@ -259,3 +261,126 @@ def profit(s, von, bis, company_id=None, platform="", vat=19.0, fee=0.0, shippin
     total["marge"] = total["gewinn"] / total["netto"] * 100 if total["netto"] else 0
     return {"artikel": out, "summe": total, "ohne_ek": sorted(missing.values(), key=lambda m: -m["umsatz"]),
             "nicht_gerechnet": skipped}
+
+
+MONATE = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
+
+
+def _year_back(d: datetime, years: int = 1) -> datetime:
+    try:
+        return d.replace(year=d.year - years)
+    except ValueError:  # 29. Februar
+        return d.replace(year=d.year - years, day=28)
+
+
+def _matcher(s, company_id, search: str):
+    """Gibt für eine Verkaufszeile den Artikelnamen zurück, wenn sie zur Suche passt, sonst None.
+    Alle Wörter müssen vorkommen – in Verkaufstitel, Artikelnummer, EAN oder den Daten des Artikels
+    (Name, Marke, Gruppe, Hauptartikel). So zählen alle Varianten eines Artikels mit."""
+    words = search.lower().split()
+    indexes: dict = {}
+
+    def match(cid, sku, ean, title):
+        by_sku, by_ean = indexes.setdefault(cid, _product_index(s, cid))
+        p = by_sku.get(sku) or by_ean.get(ean)
+        if words:
+            text = [sku, ean, title]
+            if p:
+                main = by_sku.get(p.parent_sku)
+                text += [p.sku, p.ean, p.name, p.brand, p.group, p.parent_sku, p.variant_label,
+                         main.name if main else ""]
+            text = " ".join(x for x in text if x).lower()
+            if not all(w in text for w in words):
+                return None
+        if not p:
+            return f"{sku or ean or '–'} · {(title or '')[:80]}"
+        label = f" ({p.variant_label})" if p.variant_label else ""
+        return f"{p.sku} · {p.name[:80]}{label}"
+
+    return match
+
+
+def statistics(s, view: str, company_id=None, platform="", shops: list[str] | None = None, now=None, search: str = "") -> dict:
+    """Umsatz je Tag (30), Woche (13) oder Monat (12) gegenüber dem Vorjahr, dazu „bisher“-Vergleiche.
+    Tage und Wochen werden mit demselben Wochentag verglichen (52 Wochen zurück)."""
+    now = now or datetime.utcnow()
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week, month = today - timedelta(days=today.weekday()), today.replace(day=1)
+    year = timedelta(weeks=52)
+    stmt = select(SalesLine.day, SalesLine.gross, SalesLine.platform, SalesLine.shop, SalesLine.qty,
+                  SalesLine.sku, SalesLine.ean, SalesLine.title, SalesLine.company_id).where(
+        SalesLine.day >= _year_back(month, 2), SalesLine.day <= now)
+    if shops is not None:
+        stmt = stmt.where(SalesLine.shop.in_(shops))
+    found = _matcher(s, company_id, search)
+    rows = []
+    for d, g, p, sh, qty, sku, ean, title, cid in s.execute(_filters(stmt, company_id, platform)):
+        article = found(cid, sku, ean, title)
+        if article is not None:
+            rows.append((d, float(g or 0), p or "–", sh or "", int(qty or 0), article))
+
+    def total(a, b):
+        return sum(r[1] for r in rows if a <= r[0] < b)
+
+    def pieces(a, b):
+        return sum(r[4] for r in rows if a <= r[0] < b)
+
+    end = now + timedelta(seconds=1)
+    prev_month = (month - timedelta(days=1)).replace(day=1)
+    tiles = [
+        {"titel": "Heute bisher", "wert": total(today, end), "vergleiche": [
+            ("gleicher Tag letzte Woche", total(today - timedelta(7), end - timedelta(7))),
+            ("Vorjahr", total(today - year, end - year))]},
+        {"titel": "Diese Woche bisher", "wert": total(week, end), "vergleiche": [
+            ("letzte Woche", total(week - timedelta(7), end - timedelta(7))),
+            ("Vorjahr", total(week - year, end - year))]},
+        {"titel": "Dieser Monat bisher", "wert": total(month, end), "vergleiche": [
+            ("Vormonat", total(prev_month, min(prev_month + (end - month), month))),
+            ("Vorjahr", total(_year_back(month), _year_back(end)))]},
+    ]
+    points = []
+    if view == "monat":
+        start = month
+        for _ in range(11):
+            start = (start - timedelta(days=1)).replace(day=1)
+        while start <= month:
+            nxt = (start + timedelta(days=32)).replace(day=1)
+            a, b = _year_back(start), _year_back(min(nxt, end))
+            points.append({"label": MONATE[start.month - 1], "voll": f"{MONATE[start.month - 1]} {start.year}",
+                           "jetzt": total(start, min(nxt, end)), "vorjahr": total(a, b),
+                           "stueck": pieces(start, min(nxt, end)), "stueck_vj": pieces(a, b)})
+            start = nxt
+    else:
+        step, count, first = (timedelta(7), 13, week) if view == "woche" else (timedelta(1), 30, today)
+        for i in range(count - 1, -1, -1):
+            a = first - step * i
+            b = min(a + step, end)
+            label = f"KW{a.isocalendar()[1]}" if view == "woche" else f"{a:%d.%m.}"
+            points.append({"label": label, "voll": f"Woche ab {a:%d.%m.%Y}" if view == "woche" else f"{a:%d.%m.%Y}",
+                           "jetzt": total(a, b), "vorjahr": total(a - year, b - year),
+                           "stueck": pieces(a, b), "stueck_vj": pieces(a - year, b - year)})
+    first_day = {"monat": _year_back(month) + timedelta(days=31), "woche": week - timedelta(weeks=12)}.get(
+        view, today - timedelta(days=29))
+    if view == "monat":
+        first_day = first_day.replace(day=1)
+
+    def split(index):
+        agg = defaultdict(lambda: [0.0, 0.0, 0, 0])
+        for row in rows:
+            d, g = row[0], row[1]
+            if first_day <= d:
+                agg[row[index]][0] += g
+                agg[row[index]][2] += row[4]
+            elif _year_back(first_day) <= d <= _year_back(now):
+                agg[row[index]][1] += g
+                agg[row[index]][3] += row[4]
+        return sorted(({"name": k, "jetzt": v[0], "vorjahr": v[1], "stueck": v[2], "stueck_vj": v[3]}
+                       for k, v in agg.items()), key=lambda r: (-r["jetzt"], -r["stueck"]))
+
+    top = max([max(p["jetzt"], p["vorjahr"]) for p in points] + [1])
+    magnitude = 10 ** (len(str(int(top))) - 1)
+    ymax = next(f * magnitude for f in (1, 2, 2.5, 5, 10) if f * magnitude >= top)
+    return {"kacheln": tiles, "punkte": points, "ymax": ymax, "kanaele": split(2), "shops": split(3),
+            "hat_vorjahr": any(p["vorjahr"] for p in points),
+            "artikel": split(5)[:200] if search.strip() else [],
+            "stueck": sum(p["stueck"] for p in points), "stueck_vj": sum(p["stueck_vj"] for p in points)}

@@ -109,3 +109,34 @@ def test_gewinn_rechnet_netto_minus_einkauf_und_meldet_fehlende_preise():
     r = auswertung.profit(s, datetime(2026, 11, 1), datetime(2027, 1, 1), c.id, vat=19, fee=10, shipping=3)
     assert round(r["summe"]["gewinn"], 2) == round(20 - 8 - 2.38 - 3, 2)
     assert r["nicht_gerechnet"] == 10 and [m["sku"] for m in r["ohne_ek"]] == ["S2"]
+
+
+def test_statistik_vergleicht_mit_vorwoche_und_vorjahr():
+    from app import auswertung
+    from app.models import SalesLine
+    s, c, p = db()
+    now = datetime(2026, 12, 23, 12)
+    for day, gross, shop in ((datetime(2026, 12, 23, 9), 100, "a"), (datetime(2026, 12, 16, 9), 50, "a"),
+                             (datetime(2025, 12, 24, 9), 40, "b"), (datetime(2025, 12, 24, 18), 999, "b")):
+        s.add(SalesLine(company_id=c.id, day=day, gross=gross, qty=1, platform="Amazon", shop=shop))
+    s.commit()
+    r = auswertung.statistics(s, "tag", c.id, now=now)
+    heute = r["kacheln"][0]
+    assert heute["wert"] == 100 and [v for _, v in heute["vergleiche"]] == [50, 40]
+    assert len(r["punkte"]) == 30 and len(auswertung.statistics(s, "monat", c.id, now=now)["punkte"]) == 12
+    assert auswertung.statistics(s, "tag", c.id, shops=["b"], now=now)["kacheln"][0]["wert"] == 0
+
+
+def test_statistik_suche_fasst_varianten_zusammen():
+    from app import auswertung
+    from app.models import SalesLine
+    s, c, p = db()
+    s.add(Product(company_id=c.id, sku="CAP", name="Baseball Cappy"))
+    for sku in ("CAP-rot", "CAP-blau"):
+        s.add(Product(company_id=c.id, sku=sku, name=sku, parent_sku="CAP"))
+    now = datetime(2026, 12, 23, 12)
+    for sku, qty in (("CAP-rot", 2), ("CAP-blau", 3), ("S1", 7)):
+        s.add(SalesLine(company_id=c.id, day=datetime(2026, 12, 22), sku=sku, qty=qty, gross=qty * 10, title="x"))
+    s.commit()
+    r = auswertung.statistics(s, "tag", c.id, now=now, search="cappy")
+    assert r["stueck"] == 5 and len(r["artikel"]) == 2 and sum(a["jetzt"] for a in r["artikel"]) == 50

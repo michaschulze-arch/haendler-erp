@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Statistik{% endblock %}
+{% macro eur(v) %}{{ '{:,.2f}'.format(v).replace(',', 'X').replace('.', ',').replace('X', '.') }} €{% endmacro %}
+{% macro delta(a, b) %}{% if b %}{% set d = (a - b) / b * 100 %}<strong style="color:{{ 'var(--green)' if d >= 0 else 'var(--red)' }}">{{ '▲ +' if d >= 0 else '▼ ' }}{{ '%.0f'|format(d) }} %</strong>{% else %}<span class="muted">–</span>{% endif %}{% endmacro %}
+{% block content %}
+<h1>Statistik</h1>
+<p><a href="/auswertungen">← Auswertungen</a></p>
+<form class="filters" method="get">
+  <input type="search" name="q" value="{{ f.q }}" placeholder="Artikel suchen, z. B. Cap oder SKU" style="min-width:220px">
+  <select name="ansicht" onchange="this.form.submit()">{% for k, v in [("tag","30 Tage"),("woche","13 Wochen"),("monat","12 Monate")] %}
+    <option value="{{ k }}" {{ 'selected' if f.ansicht == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="firma" onchange="this.form.submit()"><option value="">Alle Firmen</option>{% for c in companies %}<option value="{{ c.key }}" {{ 'selected' if f.firma == c.key }}>{{ c.name }}</option>{% endfor %}</select>
+  <select name="kanal" onchange="this.form.submit()"><option value="">Alle Marktplätze</option>{% for k in kanaele %}<option {{ 'selected' if f.kanal == k }}>{{ k }}</option>{% endfor %}</select>
+  <select name="shop" onchange="this.form.submit()"><option value="">Alle Shops / Anbindungen</option>{% for k in shop_names %}<option {{ 'selected' if f.shop == k }}>{{ k }}</option>{% endfor %}</select>
+  <button class="btn-light">Anzeigen</button>
+</form>
+{% if f.q %}<div class="card">Suche „{{ f.q }}“: <strong>{{ r.stueck }} Stück</strong> im Zeitraum der Grafik
+  <span class="muted">(Vorjahr {{ r.stueck_vj }} Stück)</span> {{ delta(r.stueck, r.stueck_vj) }}</div>{% endif %}
+<div class="grid">
+{% for t in r.kacheln %}<div class="card"><span class="muted">{{ t.titel }}</span><div style="font-size:26px;font-weight:700">{{ eur(t.wert) }}</div>
+  {% for name, v in t.vergleiche %}<div>{{ delta(t.wert, v) }} <span class="muted">zu {{ name }} ({{ eur(v) }})</span></div>{% endfor %}</div>{% endfor %}
+</div>
+<div class="card">
+  <strong>Umsatz brutto im Vergleich zum Vorjahr</strong>
+  <div style="display:flex;gap:16px;margin:8px 0;font-size:13px">
+    <span><i style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#eb6834"></i> Vorjahr</span>
+    <span><i style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#2a78d6"></i> aktuell</span></div>
+  {% set W = 900 %}{% set H = 280 %}{% set L = 70 %}{% set B = 250 %}{% set slot = (W - L) / r.punkte|length %}{% set bar = (slot - 6) / 2 %}
+  <div style="overflow-x:auto"><svg viewBox="0 0 {{ W }} {{ H }}" style="width:100%;min-width:620px" role="img" aria-label="Umsatz je Zeitraum, aktuell und Vorjahr; Zahlen in der Tabelle darunter">
+    {% for i in range(5) %}{% set y = B - i * 57 %}
+      <line x1="{{ L }}" x2="{{ W }}" y1="{{ y }}" y2="{{ y }}" stroke="#e1e5ea"/>
+      <text x="{{ L - 8 }}" y="{{ y + 4 }}" text-anchor="end" font-size="11" fill="#6a7580">{{ '{:,.0f}'.format(r.ymax * i / 4).replace(',', '.') }} €</text>
+    {% endfor %}
+    {% for p in r.punkte %}{% set x = L + loop.index0 * slot + 2 %}
+      <g><title>{{ p.voll }}: {{ eur(p.jetzt) }} · Vorjahr {{ eur(p.vorjahr) }}</title>
+        <rect x="{{ x - 2 }}" y="10" width="{{ slot }}" height="{{ B - 10 }}" fill="transparent"/>
+        {% set hv = p.vorjahr / r.ymax * 228 %}{% set hj = p.jetzt / r.ymax * 228 %}
+        <rect x="{{ x }}" y="{{ B - hv }}" width="{{ bar }}" height="{{ hv }}" rx="2" fill="#eb6834"/>
+        <rect x="{{ x + bar + 2 }}" y="{{ B - hj }}" width="{{ bar }}" height="{{ hj }}" rx="2" fill="#2a78d6"/></g>
+      {% if f.ansicht != 'tag' or loop.index0 % 3 == 2 %}<text x="{{ x + bar }}" y="{{ B + 16 }}" text-anchor="middle" font-size="11" fill="#6a7580">{{ p.label }}</text>{% endif %}
+    {% endfor %}
+  </svg></div>
+  {% if not r.hat_vorjahr %}<p class="muted">Für das Vorjahr liegen noch keine Verkäufe vor – Billbee-Archiv einlesen oder unter Einkaufsplanung alte Verkäufe hochladen (CSV-Zeilen ohne Umsatz zählen hier nicht).</p>{% endif %}
+  <details><summary>Zahlen als Tabelle</summary><table><tr><th>Zeitraum</th><th class="num">Stück</th><th class="num">Stück Vorjahr</th><th class="num">aktuell</th><th class="num">Vorjahr</th><th class="num">Veränderung</th></tr>
+    {% for p in r.punkte|reverse %}<tr><td>{{ p.voll }}</td><td class="num">{{ p.stueck }}</td><td class="num">{{ p.stueck_vj }}</td><td class="num">{{ eur(p.jetzt) }}</td><td class="num">{{ eur(p.vorjahr) }}</td><td class="num">{{ delta(p.jetzt, p.vorjahr) }}</td></tr>{% endfor %}</table></details>
+</div>
+{% if r.artikel %}<div class="card"><strong>Gefundene Artikel und Varianten</strong> <span class="muted">(Zeitraum der Grafik)</span>
+  <div class="table-wrap"><table><tr><th>Artikel</th><th class="num">Stück</th><th class="num">Vorjahr</th><th class="num">Umsatz</th><th class="num">Vorjahr</th></tr>
+  {% for x in r.artikel %}<tr><td>{{ x.name }}</td><td class="num">{{ x.stueck }}</td><td class="num">{{ x.stueck_vj }}</td><td class="num">{{ eur(x.jetzt) }}</td><td class="num">{{ eur(x.vorjahr) }}</td></tr>{% endfor %}
+  </table></div></div>{% endif %}
+{% for titel, liste in [("Nach Marktplatz", r.kanaele), ("Nach Shop / Anbindung", r.shops)] %}
+<div class="card"><strong>{{ titel }}</strong> <span class="muted">(Zeitraum der Grafik)</span>
+  <table><tr><th></th><th class="num">aktuell</th><th class="num">Vorjahr</th><th class="num">Veränderung</th></tr>
+  {% for x in liste %}<tr><td>{{ x.name or 'nicht zugeordnet' }}</td><td class="num">{{ eur(x.jetzt) }}</td><td class="num">{{ eur(x.vorjahr) }}</td><td class="num">{{ delta(x.jetzt, x.vorjahr) }}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">Keine Verkäufe.</td></tr>{% endfor %}</table></div>
+{% endfor %}
+<p class="muted">Ohne stornierte Bestellungen und Versandkosten, Tagesgrenzen in UTC. Neue Bestellungen erscheinen hier stündlich.</p>
+{% endblock %}
