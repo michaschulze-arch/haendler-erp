@@ -17,9 +17,9 @@
     {% else %}<input name="cred_{{ name }}" value="{{ val }}" autocomplete="off">{% endif %}</label>
   {% endfor %}
   <div class="wide"><h3 style="margin:8px 0 0">Optionen</h3></div>
-  <label>Rechnungen<select name="invoices"><option value="ja" {{ 'selected' if (acc.invoices if acc else channel != 'otto') }}>erstellen</option><option value="nein" {{ 'selected' if acc and not acc.invoices }}>nicht erstellen</option></select></label>
-  <label>Rechnung zustellen<select name="invoice_delivery">{% for k, t in [("keine","nicht automatisch"),("email","per E-Mail an Kunden"),("amazon_upload","zu Amazon hochladen")] + ([("shopify_upload","an Shopify-Bestellung hängen (mit Lieferschein)"),("email+shopify_upload","per E-Mail und an Shopify-Bestellung")] if channel == "shopify" else []) %}
-    <option value="{{ k }}" {{ 'selected' if (acc.invoice_delivery if acc else ('amazon_upload' if channel == 'amazon' else 'email')) == k }}>{{ t }}</option>{% endfor %}</select></label>
+  <label>Rechnungen<select name="invoices"><option value="ja" {{ 'selected' if (acc.invoices if acc else channel not in ('otto', 'aboutyou', 'jtlwawi')) }}>erstellen</option><option value="nein" {{ 'selected' if acc and not acc.invoices }}>nicht erstellen</option></select></label>
+  <label>Rechnung zustellen<select name="invoice_delivery">{% for k, t in [("keine","nicht automatisch"),("email","per E-Mail an Kunden"),("amazon_upload","zu Amazon hochladen")] + ([("shopify_upload","an Shopify-Bestellung hängen (mit Lieferschein)"),("email+shopify_upload","per E-Mail und an Shopify-Bestellung")] if channel == "shopify" else []) + ([("kaufland_upload","zu Kaufland hochladen")] if channel == "kaufland" else []) %}
+    <option value="{{ k }}" {{ 'selected' if (acc.invoice_delivery if acc else {'amazon': 'amazon_upload', 'kaufland': 'kaufland_upload', 'otto': 'keine', 'temu': 'keine', 'aboutyou': 'keine', 'jtlwawi': 'keine'}.get(channel, 'email')) == k }}>{{ t }}</option>{% endfor %}</select></label>
   <label>Bestand an diesen Kanal melden<select name="stock_sync">{% for k, t in [("aus","aus"),("vorschau","nur Vorschau"),("an","automatisch")] %}
     <option value="{{ k }}" {{ 'selected' if (acc.stock_sync if acc else 'aus') == k }}>{{ t }}</option>{% endfor %}</select></label>
   <label>Sicherheitspuffer (Stück)<input name="stock_buffer" type="number" value="{{ acc.stock_buffer if acc else 0 }}"></label>

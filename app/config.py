@@ -17,7 +17,7 @@ class AccountConfig:
     credentials: dict = field(default_factory=dict)
     dhl: str | None = None   # welches DHL-Konto für dieses Verkaufskonto (Standard)
     invoices: bool = True    # Rechnungen für dieses Konto erstellen (OTTO: aus)
-    invoice_delivery: str = "keine"  # keine | email (an Kunden) | amazon_upload | shopify_upload | email+shopify_upload
+    invoice_delivery: str = "keine"  # keine | email (an Kunden) | amazon_upload | shopify_upload | email+shopify_upload | kaufland_upload
     stock_sync: str = "aus"          # aus | vorschau | an
     stock_buffer: int = 0            # so viele Stück zurückhalten (Sicherheitspuffer)
 
@@ -112,11 +112,12 @@ def load_config(path: str = CONFIG_PATH) -> Config:
                 key=a["key"], company=c["key"], channel=a["channel"],
                 name=a.get("name", a["key"]), active=a.get("active", True),
                 credentials=a.get("credentials", {}), dhl=a.get("dhl"),
-                invoices=a.get("invoices", a["channel"] not in ("otto", "billbee")) and a["channel"] != "billbee",
+                invoices=a.get("invoices", a["channel"] not in ("otto", "billbee", "aboutyou", "jtlwawi")) and a["channel"] != "billbee",
                 stock_sync=str(a.get("stock_sync", "aus")).lower(),
                 stock_buffer=int(a.get("stock_buffer", 0)),
                 invoice_delivery=a.get("invoice_delivery",
-                                       {"amazon": "amazon_upload", "otto": "keine", "temu": "keine"}.get(a["channel"], "email")),
+                                       {"amazon": "amazon_upload", "kaufland": "kaufland_upload", "otto": "keine", "temu": "keine",
+                                        "aboutyou": "keine", "jtlwawi": "keine"}.get(a["channel"], "email")),
             ))
     keys = [a.key for a in accounts] + [d.key for d in dhl_accounts]
     dupes = {k for k in keys if keys.count(k) > 1}

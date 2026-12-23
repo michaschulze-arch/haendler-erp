@@ -64,7 +64,7 @@
       <p><a href="/rechnung/{{ inv.id }}.pdf" target="_blank">{{ inv.number }}</a>
          {{ 'Rechnungskorrektur' if inv.kind == 'korrektur' else '' }} · {{ '%.2f'|format(inv.gross) }} €<br>
          <span class="muted">{{ inv.created_at|lokal }}
-         {% if inv.emailed_at %} · per E-Mail zugestellt{% endif %}{% if inv.uploaded_at %} · zu {{ 'Shopify' if o.channel == 'shopify' else 'Amazon' }} hochgeladen{% endif %}</span>
+         {% if inv.emailed_at %} · per E-Mail zugestellt{% endif %}{% if inv.uploaded_at %} · beim Marktplatz hochgeladen{% endif %}</span>
          {% if inv.last_error %}<br><span class="err">{{ inv.last_error[:150] }}</span>{% endif %}</p>
     {% endfor %}
     {% if not o.invoice_number and account and account.invoices and o.status != "storniert" %}

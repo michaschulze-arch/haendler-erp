@@ -437,6 +437,13 @@ def deliver(cfg: Config, s, invoice_id: int) -> str:
                 o, inv.number, pdf, inv.kind == "korrektur", str(inv.gross), str(inv.tax))
             inv.uploaded_at, inv.last_error = datetime.utcnow(), None
             done.append("an Amazon hochgeladen")
+        if mode == "kaufland_upload":
+            if acc.channel != "kaufland":
+                raise InvoiceError("Upload zu Kaufland geht nur bei Kaufland-Konten")
+            get_connector("kaufland", acc.credentials).upload_invoice(
+                o, inv.number, pdf, inv.kind == "korrektur", str(inv.gross), str(inv.tax))
+            inv.uploaded_at, inv.last_error = datetime.utcnow(), None
+            done.append("zu Kaufland hochgeladen")
         if mode in ("shopify_upload", "email+shopify_upload"):
             if acc.channel != "shopify":
                 raise InvoiceError("Upload zu Shopify geht nur bei Shopify-Konten")

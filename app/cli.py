@@ -56,7 +56,16 @@ def main(argv=None):
         p6.add_argument("--bestand", action="store_true", help="Bestände aus Billbee übernehmen")
     p7 = sub.add_parser("2fa-zuruecksetzen", help="Handy verloren: zweiten Faktor eines Benutzers neu einrichten lassen")
     p7.add_argument("--benutzer", required=True)
+    p8 = sub.add_parser("jtl-registrieren", help="Zugang zur JTL-Wawi API holen")
+    p8.add_argument("--url", required=True, help="http://rechner:port")
     a = ap.parse_args(argv)
+    if a.cmd == "jtl-registrieren":
+        import secrets
+        from .connectors.jtlwawi import register
+        challenge = secrets.token_hex(12)
+        key = register(a.url, challenge)
+        print(f"Beim Konto eintragen:\n  API-Schlüssel: {key}\n  Challenge-Code: {challenge}")
+        return
 
     cfg = load_config()
     init_db()

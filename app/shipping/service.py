@@ -18,7 +18,7 @@ log = logging.getLogger("versand")
 DATA_DIR = Path(os.environ.get("DATA_DIR", "./data"))
 LABEL_DIR = DATA_DIR / "labels"
 BATCH_DIR = DATA_DIR / "druck"
-REPORTABLE = {"amazon", "shopify", "ebay", "otto", "temu", "shopware5", "demo", "shop"}
+REPORTABLE = {"amazon", "shopify", "ebay", "otto", "temu", "shopware5", "kaufland", "aboutyou", "jtlwawi", "demo", "shop"}
 
 # zum Testen ohne DHL-Zugang austauschbar
 dhl_transport = None
