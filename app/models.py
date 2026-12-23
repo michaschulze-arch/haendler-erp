@@ -67,6 +67,7 @@ class Order(Base):
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     invoice_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
     invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    anonymised_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # Kundendaten gelöscht
     stock_booked: Mapped[bool] = mapped_column(Boolean, default=False)  # Ware schon abgebucht
     payment_method: Mapped[str] = mapped_column(String(30), default="")   # paypal, stripe, vorkasse ...
     payment_ref: Mapped[str] = mapped_column(String(200), default="")

@@ -87,6 +87,7 @@ class Config:
     invoice_on_label: bool = False      # Rechnung automatisch beim Erstellen des Labels
     invoice_auto_deliver: bool = False  # Rechnung danach automatisch zustellen (E-Mail/Amazon)
     initial_days: int = 14
+    delete_pii_days: dict = field(default_factory=dict)  # Kanal -> Tage nach Versand (leer = nie)
     two_factor: bool = True             # Anmeldung zusätzlich mit Code aus der Authenticator-App
 
 
@@ -135,6 +136,7 @@ def load_config(path: str = CONFIG_PATH) -> Config:
         invoice_on_label=data.get("invoice_on_label", False),
         invoice_auto_deliver=data.get("invoice_auto_deliver", False),
         initial_days=data.get("initial_days", 14),
+        delete_pii_days=data.get("kundendaten_loeschen_tage") or {},
         two_factor=bool(data.get("web", {}).get("two_factor", True)),
     )
 

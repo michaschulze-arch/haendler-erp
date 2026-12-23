@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Datenschutz{% endblock %}
+{% block content %}
+<h1>Datenschutz</h1>
+{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
+<div class="card"><p>Ein Kunde will Auskunft oder Löschung: hier nach Name, E-Mail oder Bestellnummer suchen.
+  Rechnungen bleiben wegen der Aufbewahrungspflicht erhalten.</p>
+  <form method="get" class="actions"><input type="search" name="q" value="{{ q }}" minlength="3" required><button>Suchen</button></form></div>
+{% if q and not msg_err %}
+<p><a class="btn btn-light" href="/datenschutz/auskunft?q={{ q|urlencode }}">Auskunft als Datei herunterladen</a>
+  <span class="muted">Vor dem Weitergeben prüfen, dass nur diese eine Person enthalten ist.</span></p>
+<div class="table-wrap"><table><tr><th>Bestellung</th><th>Name</th><th>E-Mail</th><th>Status</th><th></th></tr>
+  {% for o in orders %}<tr><td><a href="/bestellung/{{ o.id }}">{{ o.external_id }}</a></td><td>{{ o.ship_name }}</td><td>{{ o.buyer_email }}</td>
+    <td>{{ status_labels.get(o.status, o.status) }}</td>
+    <td><form method="post" action="/datenschutz/loeschen" onsubmit="return confirm('Kundendaten dieser Bestellung unwiderruflich löschen?')">
+      <input type="hidden" name="order_id" value="{{ o.id }}"><input type="hidden" name="q" value="{{ q }}"><button class="btn-light">Kundendaten löschen</button></form></td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Nichts gefunden.</td></tr>{% endfor %}</table></div>
+{% endif %}
+{% endblock %}

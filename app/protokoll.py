@@ -17,6 +17,7 @@ LABELS = [
     (r"/lager.*", "Artikel/Lager geändert"), (r"/einkauf/\d+/senden", "Lieferantenbestellung gesendet"),
     (r"/einkauf.*", "Einkauf bearbeitet"), (r"/einstellungen/benutzer.*", "Benutzer geändert"),
     (r"/einstellungen.*", "Einstellungen geändert"), (r"/zahlungen", "Kontoauszug eingelesen"),
+    (r"/datenschutz/loeschen", "Kundendaten gelöscht"),
     (r"/rechnung.*", "Rechnung bearbeitet"), (r"/stapel.*", "Stapelverarbeitung"),
 ]
 

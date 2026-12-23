@@ -36,6 +36,7 @@ from . import anmeldung
 from . import zahlungen
 from . import lager
 from . import protokoll
+from . import datenschutz
 from . import importer
 from . import security as sicher
 from . import settings as einst
@@ -100,6 +101,7 @@ async def lifespan(app):
         with SessionLocal() as s:
             auswertung.refresh_from_orders(s)
             einkauf.refresh_auto_drafts(s)
+            datenschutz.run_automatic(cfg, s)
     scheduler.add_job(refresh_stats, "interval", minutes=60, id="auswertung", max_instances=1, coalesce=True)
     scheduler.start()
     def first_run():
@@ -2120,6 +2122,47 @@ def activity_page(request: Request, benutzer: str = ""):
         rows = s.scalars(stmt).all()
         users = sorted(u for (u,) in s.execute(select(ActivityLog.user).distinct()).all())
     return render(request, "protokoll.html", rows=rows, users=users, benutzer=benutzer, online=protokoll.online())
+
+
+@app.get("/datenschutz", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def privacy_page(request: Request, q: str = "", msg: str = ""):
+    orders, error = [], ""
+    if q:
+        with SessionLocal() as s:
+            try:
+                orders = datenschutz.search(s, q)
+            except datenschutz.DatenschutzError as e:
+                error = str(e)
+    return render(request, "datenschutz.html", q=q, orders=orders, msg=error or msg, msg_err=bool(error))
+
+
+@app.get("/datenschutz/auskunft", dependencies=[Depends(auth)])
+def privacy_export(request: Request, q: str):
+    import json as _json
+    with SessionLocal() as s:
+        try:
+            data = datenschutz.export(s, datenschutz.search(s, q), q)
+        except datenschutz.DatenschutzError as e:
+            raise HTTPException(400, str(e))
+        protokoll.add(s, request.state.user, "Kundenauskunft heruntergeladen", "/datenschutz/auskunft",
+                      sicher.client_ip(request))
+    return Response(_json.dumps(data, ensure_ascii=False, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": 'attachment; filename="auskunft.json"'})
+
+
+@app.post("/datenschutz/loeschen", dependencies=[Depends(auth)])
+def privacy_delete(order_id: int = Form(...), q: str = Form("")):
+    with SessionLocal() as s:
+        o = s.get(Order, order_id)
+        if not o:
+            raise HTTPException(404)
+        try:
+            datenschutz.anonymise(s, o)
+            s.commit()
+            msg = f"Kundendaten zu {o.external_id} gelöscht"
+        except datenschutz.DatenschutzError as e:
+            msg = str(e)
+    return RedirectResponse(f"/datenschutz?q={quote(q)}&msg=" + quote(msg), 303)
 
 
 @app.post("/einstellungen/benutzer", dependencies=[Depends(auth)])

@@ -102,6 +102,7 @@
   <a href="/retouren" class="{{ 'on' if p.startswith('/retoure') }}">Retouren</a>
   {% if role != "lager" %}<a href="/regeln" class="{{ 'on' if p.startswith('/regeln') }}">Automatik-Regeln</a>{% endif %}
   {% if role != "lager" %}<a href="/rechnungen" class="{{ 'on' if p.startswith('/rechnung') }}">Rechnungen</a>{% endif %}
+  {% if role != "lager" %}<a href="/datenschutz" class="{{ 'on' if p.startswith('/datenschutz') }}">Datenschutz</a>{% endif %}
   {% if role != "lager" %}<a href="/protokoll" class="{{ 'on' if p.startswith('/protokoll') }}">Protokoll</a>{% endif %}
   {% if role != "lager" %}<a href="/zahlungen" class="{{ 'on' if p.startswith('/zahlungen') }}">Zahlungen</a>{% endif %}
   {% if role != "lager" %}<a href="/buchhaltung" class="{{ 'on' if p.startswith('/buchhaltung') }}">Buchhaltung</a>{% endif %}

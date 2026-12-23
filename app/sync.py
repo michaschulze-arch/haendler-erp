@@ -44,8 +44,9 @@ def _upsert(s, company: Company, account_key: str, channel: str, n: NOrder, pend
     o.channel_status = n.channel_status
     o.total, o.currency = n.total, n.currency
     o.is_prime, o.fulfilled_by_channel = n.is_prime, n.fulfilled_by_channel
-    o.raw = n.raw
-    for f in ADDRESS_FIELDS:  # Adressen nur überschreiben, wenn etwas geliefert wurde
+    if o.anonymised_at is None:  # gelöschte Kundendaten nicht wieder einlesen
+        o.raw = n.raw
+    for f in ADDRESS_FIELDS if o.anonymised_at is None else ():  # Adressen nur überschreiben, wenn etwas geliefert wurde
         val = getattr(n, f)
         if val or is_new:
             setattr(o, f, val or "")
