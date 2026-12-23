@@ -72,6 +72,15 @@
     {% elif account and not account.invoices %}<p class="muted">Für dieses Konto werden keine Rechnungen erstellt.</p>{% endif %}
     {% if invoices %}<p><a href="/rechnungen?q={{ invoices[-1].number }}">Zustellen oder korrigieren …</a></p>{% endif %}
   </div>
+  {% if o.channel == "shop" and role != "lager" and o.status in ("neu", "zahlung_offen", "zurueckgestellt") %}
+  <div class="card">
+    <strong>Stornieren</strong>
+    <p class="muted">Erstattet PayPal/Stripe sofort und erstellt die Rechnungskorrektur.</p>
+    <form method="post" action="/bestellung/{{ o.id }}/erstatten"
+          onsubmit="return confirm('Bestellung stornieren und {{ '%.2f'|format(o.total) }} {{ o.currency }} erstatten? Das kann nicht rückgängig gemacht werden.')">
+      <button class="btn-danger">Stornieren und erstatten</button></form>
+  </div>
+  {% endif %}
   <div class="card">
     <strong>Status ändern</strong>
     <form method="post" action="/bestellung/{{ o.id }}/status" style="margin-top:8px">

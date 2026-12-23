@@ -44,6 +44,20 @@ class PayPal(PaymentProvider):
             g = c.get(f"{self.base}/v2/checkout/orders/{ref}", headers=h)  # evtl. schon erfasst
             return g.status_code == 200 and g.json().get("status") == "COMPLETED"
 
+    def refund(self, order) -> str:
+        """Volle Erstattung der erfassten Zahlung. Die Request-Id verhindert doppeltes Erstatten."""
+        with httpx.Client(timeout=30) as c:
+            h = {"Authorization": f"Bearer {self._token(c)}"}
+            g = c.get(f"{self.base}/v2/checkout/orders/{order.payment_ref}", headers=h)
+            g.raise_for_status()
+            capture = g.json()["purchase_units"][0]["payments"]["captures"][0]["id"]
+            r = c.post(f"{self.base}/v2/payments/captures/{capture}/refund",
+                       headers={**h, "PayPal-Request-Id": f"refund-{order.id}-{capture}",
+                                "Content-Type": "application/json"}, json={})
+            if r.status_code >= 300 or r.json().get("status") not in ("COMPLETED", "PENDING"):
+                raise RuntimeError(f"PayPal-Erstattung: HTTP {r.status_code} {r.text[:300]}")
+            return r.json()["id"]
+
     def confirm(self, order, params):
         ref = params.get("token") or order.payment_ref
         return bool(ref) and ref == order.payment_ref and self._capture(ref)

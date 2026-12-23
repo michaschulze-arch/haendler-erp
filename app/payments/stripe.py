@@ -44,6 +44,16 @@ class Stripe(PaymentProvider):
             r = c.get(f"{API}/checkout/sessions/{ref}")
             return r.status_code == 200 and r.json().get("payment_status") == "paid"
 
+    def refund(self, order) -> str:
+        with self._c() as c:
+            g = c.get(f"{API}/checkout/sessions/{order.payment_ref}")
+            g.raise_for_status()
+            r = c.post(f"{API}/refunds", data={"payment_intent": g.json()["payment_intent"]},
+                       headers={"Idempotency-Key": f"refund-{order.id}-{order.payment_ref}"})
+            if r.status_code >= 300 or r.json().get("status") not in ("succeeded", "pending"):
+                raise RuntimeError(f"Stripe-Erstattung: HTTP {r.status_code} {r.text[:300]}")
+            return r.json()["id"]
+
     def confirm(self, order, params):
         ref = params.get("session_id") or order.payment_ref
         return bool(ref) and ref == order.payment_ref and self._paid(ref)

@@ -129,6 +129,20 @@ als Metafelder `erp.rechnung` und `erp.lieferschein` mit der Bestellung verknüp
 Achtung: Dateien bei Shopify sind für jeden abrufbar, der den Link kennt, und die Belege
 enthalten Kundenadressen.
 
+### Kaufland, About You, JTL
+Einstellungen → Verkaufskanäle → „Neuen Kanal verbinden“; die Hinweise stehen beim Formular.
+Jeder Kanal lässt sich mehrfach verbinden (z. B. drei Amazon-Konten).
+- **Kaufland:** Client Key und Secret Key aus dem Seller Portal.
+- **About You:** API-Schlüssel. Für jede Versandmeldung muss die Retouren-Sendungsnummer als Notiz
+  `Retoure: <Nummer>` an der Bestellung stehen.
+- **JTL-Wawi / JTL-Shop:** Lizenz „JTL-Wawi API“, Server und Wawi-Rechner per VPN verbinden, dann
+  `docker compose exec app python -m app.cli jtl-registrieren --url http://<rechner>:<port>`.
+
+### Zahlungen und Storno
+- **Zahlungen:** Kontoauszug als CAMT.053 hochladen; passende Vorkasse-Bestellungen werden bezahlt gesetzt.
+- **Stornieren und erstatten** (eigener Shop, vor dem Versand): erstattet PayPal/Stripe und erstellt die
+  Rechnungskorrektur. Bei Vorkasse selbst zurücküberweisen. Marktplatz-Bestellungen beim Marktplatz erstatten.
+
 ### eBay
 developer.ebay.com → Konto anlegen → **Production Keyset** (`client_id`,
 `client_secret`) → „User Tokens“ → OAuth-Token für Ihr Verkäuferkonto erzeugen

@@ -31,6 +31,7 @@ from .models import (Company, Invoice, Listing, Order, ShopPage, OrderItem, Prod
 from . import content as inhalte
 from . import accounting as buchhaltung
 from . import anmeldung
+from . import zahlungen
 from . import importer
 from . import security as sicher
 from . import settings as einst
@@ -386,7 +387,7 @@ def orders(request: Request, company: str = "", channel: str = "", status: str =
 
 
 @app.get("/bestellung/{order_id}", response_class=HTMLResponse, dependencies=[Depends(auth)])
-def order_detail(request: Request, order_id: int):
+def order_detail(request: Request, order_id: int, msg: str = ""):
     with SessionLocal() as s:
         o = s.scalar(select(Order).options(selectinload(Order.items), selectinload(Order.company))
                      .where(Order.id == order_id))
@@ -412,7 +413,7 @@ def order_detail(request: Request, order_id: int):
     if o.dhl_account:  # Vorgabe aus einer Automatik-Regel
         default_dhl = next((d for d in cfg.dhl_accounts if d.key == o.dhl_account), default_dhl)
     product = o.dhl_product or product
-    return render(request, "order.html", one_click=cfg.invoice_on_label and bool(account and account.invoices), o=o, account=account, dhl_accounts=dhl_accounts,
+    return render(request, "order.html", msg=msg, one_click=cfg.invoice_on_label and bool(account and account.invoices), o=o, account=account, dhl_accounts=dhl_accounts,
                   default_dhl=default_dhl, weight=weight, product=product, products=PRODUCTS,
                   invoices=invoices, mail_log=mail_log, returns=returns, msg=request.query_params.get("msg", ""),
                   mails={k: v[0] for k, v in kundenmail.DEFAULTS.items()},
@@ -1669,6 +1670,39 @@ async def order_mail(request: Request, order_id: int):
 def order_mark_paid(order_id: int):
     laden.mark_paid(order_id)
     return RedirectResponse(f"/bestellung/{order_id}", 303)
+
+
+@app.post("/bestellung/{order_id}/erstatten", dependencies=[Depends(auth)])
+def order_cancel_refund(request: Request, order_id: int):
+    if request.state.role != "admin":
+        raise HTTPException(403, "Erstatten darf nur ein Administrator.")
+    with SessionLocal() as s:
+        try:
+            msg = zahlungen.cancel_order(cfg, s, order_id)
+        except Exception as e:  # noqa: BLE001
+            msg = f"Fehler: {e}"
+    return RedirectResponse(f"/bestellung/{order_id}?msg=" + quote(msg[:500]), 303)
+
+
+@app.get("/zahlungen", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def payments_page(request: Request):
+    return render(request, "zahlungen.html", hits=None, rest=[], error="")
+
+
+@app.post("/zahlungen", response_class=HTMLResponse, dependencies=[Depends(auth)])
+async def payments_import(request: Request, datei: UploadFile = File(...)):
+    hits, rest, error = [], [], ""
+    try:
+        entries = zahlungen.parse_camt(await datei.read(20_000_000))
+        with SessionLocal() as s:
+            found, rest = zahlungen.match(s, entries)
+            for e, oid in found:
+                number = s.get(Order, oid).external_id
+                if laden.mark_paid(oid):
+                    hits.append((e, oid, number))
+    except zahlungen.ZahlungError as e:
+        error = str(e)
+    return render(request, "zahlungen.html", hits=hits, rest=rest, error=error)
 
 
 @app.post("/inhalte/{listing_id}/in-shop", dependencies=[Depends(auth)])

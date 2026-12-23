@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Zahlungseingänge</h1>
+<div class="card">
+  <p>Kontoauszug aus dem Online-Banking als <strong>CAMT.053</strong> (XML oder ZIP) hochladen. Offene Vorkasse-Bestellungen
+  werden als bezahlt markiert, wenn Bestellnummer und Betrag genau passen. PayPal und Stripe im eigenen Shop werden automatisch geprüft.</p>
+  <form method="post" action="/zahlungen" enctype="multipart/form-data" class="actions">
+    <input type="file" name="datei" accept=".xml,.zip" required><button>Prüfen</button></form>
+</div>
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if hits is not none and not error %}
+<div class="msg ok">{{ hits|length }} Bestellung(en) als bezahlt markiert.</div>
+{% for e, oid, number in hits %}<p><a href="/bestellung/{{ oid }}">{{ number }}</a> · {{ e.amount }} {{ e.currency }} · {{ e.name }}</p>{% endfor %}
+{% if rest %}<h3>Nicht zugeordnet ({{ rest|length }})</h3>
+<div class="table-wrap"><table><tr><th>Datum</th><th>Von</th><th>Verwendungszweck</th><th class="num">Betrag</th></tr>
+{% for e in rest %}<tr><td>{{ e.date }}</td><td>{{ e.name }}</td><td>{{ e.text }}</td><td class="num">{{ e.amount }} {{ e.currency }}</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% endif %}
+{% endblock %}
