@@ -28,6 +28,16 @@ ssh root@IHR-SERVER
 cd /opt && apt install -y unzip && unzip haendler-erp.zip && cd haendler-erp
 ```
 
+## Schnellweg: ein Befehl statt Schritt 2 und 3
+
+```bash
+git clone https://github.com/michaschulze-arch/haendler-erp.git && cd haendler-erp
+bash scripts/einrichten.sh erp.ihre-domain.de "Ihre Firma GmbH"
+```
+
+Erzeugt sichere Passwörter, startet die Software mit HTTPS, schaltet „Label + Rechnung in
+einem Klick“ ein und richtet die tägliche Sicherung ein. Danach weiter bei Schritt 4.
+
 ## 2. Einrichten
 
 ```bash

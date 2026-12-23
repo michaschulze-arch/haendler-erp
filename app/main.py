@@ -305,7 +305,7 @@ def order_detail(request: Request, order_id: int):
     if o.dhl_account:  # Vorgabe aus einer Automatik-Regel
         default_dhl = next((d for d in cfg.dhl_accounts if d.key == o.dhl_account), default_dhl)
     product = o.dhl_product or product
-    return render(request, "order.html", o=o, account=account, dhl_accounts=dhl_accounts,
+    return render(request, "order.html", one_click=cfg.invoice_on_label and bool(account and account.invoices), o=o, account=account, dhl_accounts=dhl_accounts,
                   default_dhl=default_dhl, weight=weight, product=product, products=PRODUCTS,
                   invoices=invoices, mail_log=mail_log, returns=returns, msg=request.query_params.get("msg", ""),
                   mails={k: v[0] for k, v in kundenmail.DEFAULTS.items()},

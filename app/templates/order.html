@@ -53,7 +53,7 @@
           {% for k, v in products.items() %}<option value="{{ k }}" {{ 'selected' if k == product }}>{{ v }}</option>{% endfor %}
         </select>
         <label>Gewicht in g <input name="weight_g" type="number" value="{{ weight or 500 }}" style="width:100px"></label>
-        <button>DHL-Label erstellen</button>
+        <button>{{ 'Label + Rechnung erstellen' if one_click else 'DHL-Label erstellen' }}</button>
       </form>
       {% else %}<p class="muted">Noch kein DHL-Konto in config.yaml eingetragen.</p>{% endif %}
     {% else %}<p class="muted">Kein Label nötig.</p>{% endif %}
