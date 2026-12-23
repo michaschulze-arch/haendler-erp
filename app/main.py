@@ -37,6 +37,7 @@ from . import zahlungen
 from . import lager
 from . import protokoll
 from . import warnungen
+from .shipping import amazon_versand
 from . import produktdaten
 from . import rechte
 from . import datenschutz
@@ -458,6 +459,27 @@ def set_status(order_id: int, status: str = Form(...)):
             lager.set_order_booked(s, o, False, "Status von Hand")
         o.status = status
         s.commit()
+    return RedirectResponse(f"/bestellung/{order_id}", 303)
+
+
+@app.post("/bestellung/{order_id}/amazon-versand", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def amazon_offers(request: Request, order_id: int, weight_g: int = Form(...), length: float = Form(...),
+                  width: float = Form(...), height: float = Form(...), phone: str = Form("")):
+    package = {"weight_g": weight_g, "length": length, "width": width, "height": height, "phone": phone.strip()}
+    try:
+        offers = amazon_versand.offers(cfg, order_id, **package)
+    except Exception as e:
+        return _back(f"/bestellung/{order_id}", e)
+    return render(request, "amazon_versand.html", order_id=order_id, offers=offers, package=package)
+
+
+@app.post("/bestellung/{order_id}/amazon-label", dependencies=[Depends(auth)])
+def amazon_buy(order_id: int, service_id: str = Form(...), offer_id: str = Form(""), weight_g: int = Form(...),
+               length: float = Form(...), width: float = Form(...), height: float = Form(...), phone: str = Form("")):
+    try:
+        amazon_versand.buy(cfg, order_id, service_id, offer_id, weight_g, length, width, height, phone)
+    except Exception as e:
+        return _back(f"/bestellung/{order_id}", e)
     return RedirectResponse(f"/bestellung/{order_id}", 303)
 
 

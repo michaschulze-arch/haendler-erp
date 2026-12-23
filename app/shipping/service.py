@@ -101,6 +101,17 @@ def cancel_label(cfg: Config, order_id: int):
         o = s.scalar(select(Order).options(selectinload(Order.items)).where(Order.id == order_id))
         if o.status != "label_erstellt" or not o.tracking_number:
             raise DhlError("Nur Labels, die noch nicht an den Marktplatz gemeldet wurden, können storniert werden")
+        bought = (o.raw or {}).get("amazon_versand")
+        if o.dhl_product == "amazon" and bought:
+            acc = next((a for a in cfg.accounts if a.key == o.account_key), None)
+            if not acc:
+                raise DhlError(f"Konto {o.account_key} nicht mehr eingerichtet")
+            get_connector(acc.channel, acc.credentials).cancel_shipment(bought["id"])
+            set_order_booked(s, o, False, "Label storniert")
+            o.raw = {k: v for k, v in o.raw.items() if k != "amazon_versand"}
+            o.status, o.tracking_number, o.label_path, o.dhl_product, o.last_error = "neu", None, None, None, None
+            s.commit()
+            return
         dhl = next((d for d in cfg.dhl_accounts if d.key == o.dhl_account), None)
         if not dhl:
             raise DhlError(f"DHL-Konto {o.dhl_account} nicht mehr in config.yaml")
@@ -161,7 +172,9 @@ def report_pending(cfg: Config) -> list[str]:
                 continue  # beim Marktplatz storniert -> nicht als versendet melden
             dhl = next((d for d in cfg.dhl_accounts if d.key == o.dhl_account), None)
             try:
-                if acc.channel == "shop":
+                if o.dhl_product == "amazon":
+                    pass  # bei Amazon gekaufte Labels meldet Amazon selbst als versendet
+                elif acc.channel == "shop":
                     from ..shop import send_shipping_mail
                     send_shipping_mail(cfg, o, _public_tracking_url(cfg, o))
                 else:

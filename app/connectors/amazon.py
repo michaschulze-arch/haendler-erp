@@ -244,6 +244,34 @@ class AmazonConnector(Connector):
             return
         raise RuntimeError("Amazon Anfragelimit erreicht")
 
+    # ---------------- Versand über Amazon kaufen (Merchant Fulfillment API v0)
+    def _mfn(self, method: str, path: str, body: dict | None = None) -> dict:
+        r = self.client.request(method, f"{self.endpoint}/mfn/v0{path}", json=body,
+                                headers={"x-amz-access-token": self._access_token()})
+        if r.status_code >= 300:
+            raise RuntimeError(f"Amazon HTTP {r.status_code}: {r.text[:500]}")
+        return r.json().get("payload") or {}
+
+    def shipping_services(self, details: dict) -> list[dict]:
+        res = self._mfn("POST", "/eligibleShippingServices", {"ShipmentRequestDetails": details})
+        out = [{"id": x["ShippingServiceId"], "offer": x.get("ShippingServiceOfferId", ""),
+                "name": x.get("ShippingServiceName", ""), "carrier": x.get("CarrierName", ""),
+                "price": float(x["Rate"]["Amount"]), "currency": x["Rate"]["CurrencyCode"],
+                "delivery": (x.get("LatestEstimatedDeliveryDate") or "")[:10]}
+               for x in res.get("ShippingServiceList") or []
+               if not x.get("RequiresAdditionalSellerInputs")]
+        return sorted(out, key=lambda x: x["price"])
+
+    def buy_label(self, details: dict, service_id: str, offer_id: str) -> dict:
+        # kein automatischer zweiter Versuch: jeder Aufruf kostet Porto
+        body = {"ShipmentRequestDetails": details, "ShippingServiceId": service_id}
+        if offer_id:
+            body["ShippingServiceOfferId"] = offer_id
+        return self._mfn("POST", "/shipments", body)
+
+    def cancel_shipment(self, shipment_id: str):
+        self._mfn("DELETE", f"/shipments/{quote(shipment_id, safe='')}")
+
     def upload_invoice(self, order, invoice_number, pdf: bytes, is_correction: bool,
                        total: str, vat: str):
         """Rechnung zur Bestellung bei Amazon hochladen (Feed UPLOAD_VAT_INVOICE).

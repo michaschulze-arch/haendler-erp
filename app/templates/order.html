@@ -29,7 +29,7 @@
     {% if o.last_error %}<div class="msg err">{{ o.last_error }}</div>{% endif %}
     {% if o.tracking_number %}
       <p>Sendungsnummer: <strong>{{ o.tracking_number }}</strong><br>
-         <span class="muted">{{ o.dhl_account }} · {{ products.get(o.dhl_product, o.dhl_product) }} ·
+         <span class="muted">{{ o.dhl_account }} · {{ 'Versand über Amazon' if o.dhl_product == 'amazon' else products.get(o.dhl_product, o.dhl_product) }} ·
          {{ o.label_created_at|lokal }}</span><br>
          {% if o.tracking_reported %}<span class="ok">an Marktplatz gemeldet</span>
          {% else %}<span class="muted">wird beim nächsten Abruf an den Marktplatz gemeldet</span>{% endif %}</p>
@@ -57,6 +57,18 @@
       </form>
       {% else %}<p class="muted">Noch kein DHL-Konto in config.yaml eingetragen.</p>{% endif %}
     {% else %}<p class="muted">Kein Label nötig.</p>{% endif %}
+    {% if o.status == "neu" and o.channel == "amazon" and not o.fulfilled_by_channel %}
+    <details style="margin-top:10px" {{ 'open' if o.is_prime }}><summary>Versand über Amazon kaufen</summary>
+      <form method="post" action="/bestellung/{{ o.id }}/amazon-versand" style="margin-top:8px;display:grid;gap:6px">
+        <label>Gewicht in g <input name="weight_g" type="number" min="1" required value="{{ weight or 500 }}" style="width:100px"></label>
+        <label>Paket L × B × H in cm
+          <span><input name="length" type="number" min="1" step="0.5" required value="25" style="width:70px">
+          <input name="width" type="number" min="1" step="0.5" required value="18" style="width:70px">
+          <input name="height" type="number" min="1" step="0.5" required value="5" style="width:70px"></span></label>
+        <label>Telefon des Absenders <input name="phone" placeholder="leer = aus dem DHL-Konto"></label>
+        <button class="btn-light">Angebote abrufen</button>
+      </form></details>
+    {% endif %}
   </div>
   <div class="card">
     <strong>Rechnung</strong> · <a href="/bestellung/{{ o.id }}/lieferschein.pdf" target="_blank">Lieferschein</a>

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Versand über Amazon{% endblock %}
+{% block content %}
+<p><a href="/bestellung/{{ order_id }}">« Zurück zur Bestellung</a></p>
+<h1>Versand über Amazon kaufen</h1>
+<p class="muted">Das Porto wird Ihrem Amazon-Konto belastet.</p>
+<div class="table-wrap"><table><tr><th>Versandart</th><th>Zustellung bis</th><th class="num">Preis</th><th></th></tr>
+  {% for a in offers %}<tr><td>{{ a.carrier }} · {{ a.name }}</td><td>{{ a.delivery }}</td><td class="num">{{ '%.2f'|format(a.price) }} {{ a.currency }}</td>
+    <td><form method="post" action="/bestellung/{{ order_id }}/amazon-label" onsubmit="this.querySelector('button').disabled=true">
+      <input type="hidden" name="service_id" value="{{ a.id }}"><input type="hidden" name="offer_id" value="{{ a.offer }}">
+      {% for k, v in package.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <button>Label kaufen</button></form></td></tr>
+  {% else %}<tr><td colspan="4" class="muted">Amazon bietet für diese Angaben keine Versandart an.</td></tr>{% endfor %}</table></div>
+{% endblock %}
