@@ -70,6 +70,13 @@ systemctl reload caddy
 Caddy holt das HTTPS-Zertifikat automatisch. Anmeldung mit Benutzer und
 Passwort aus `config.yaml`.
 
+### Anmeldung in zwei Schritten
+
+Beim ersten Anmelden zeigt die Software einen QR-Code für eine Authenticator-App und danach
+acht Ersatzcodes. Bitte beides sofort erledigen, sobald der Server läuft. Ist das Handy weg und
+sind die Ersatzcodes verloren:
+`docker compose exec app python -m app.cli 2fa-zuruecksetzen --benutzer admin`
+
 ## 4. Konten eintragen – am einfachsten in der Oberfläche
 
 Unter **Einstellungen** richten Sie alles per Formular ein:

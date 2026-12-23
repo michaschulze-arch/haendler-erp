@@ -4,6 +4,8 @@ import time
 from collections import defaultdict, deque
 from urllib.parse import urlparse
 
+import nh3
+
 PUBLIC_POST = re.compile(r"^/(sendung|ebay/konto-loeschung|shop/[^/]+/(warenkorb|kasse))$")
 _fails: dict[str, deque] = defaultdict(deque)
 OWN_HOSTS: set[str] = set()  # eigene Domains (aus der Konfiguration), siehe main.py
@@ -14,7 +16,8 @@ def client_ip(request) -> str:
     """Echte Besucher-IP, auch hinter dem Plesk-/nginx-Proxy."""
     peer = request.client.host if request.client else ""
     if peer.startswith(("127.", "10.", "172.", "192.168.")) or peer in ("::1", "testclient"):
-        fwd = request.headers.get("x-real-ip") or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        # Nur den letzten Eintrag hat unser Proxy selbst angehängt; alles davor kann der Besucher erfinden.
+        fwd = (request.headers.get("x-forwarded-for") or "").split(",")[-1].strip() or request.headers.get("x-real-ip")
         if fwd:
             return fwd
     return peer or "?"
@@ -59,19 +62,13 @@ def security_headers(response, admin: bool):
         h.setdefault("Cache-Control", "no-store")
 
 
-_DANGEROUS_TAGS = re.compile(r"<\s*(script|style|iframe|object|embed|form|input|button|link|meta|base)\b[^>]*>.*?<\s*/\s*\1\s*>"
-                             r"|<\s*(script|style|iframe|object|embed|form|input|button|link|meta|base)\b[^>]*/?>", re.I | re.S)
-_EVENT_ATTR = re.compile(r"\s+on[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.I)
-_JS_URL = re.compile(r"(href|src)\s*=\s*([\"']?)\s*(javascript|vbscript|data):[^\"'\s>]*\2", re.I)
+_TAGS = {"a", "abbr", "b", "blockquote", "br", "caption", "code", "div", "em", "figcaption", "figure", "h1", "h2",
+         "h3", "h4", "h5", "h6", "hr", "i", "img", "li", "ol", "p", "pre", "small", "span", "strong", "sub", "sup",
+         "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul"}
+_ATTRS = {"*": {"class", "title"}, "a": {"href", "target"}, "img": {"src", "alt", "width", "height"},
+          "td": {"colspan", "rowspan"}, "th": {"colspan", "rowspan"}}
 
 
 def clean_html(html: str) -> str:
-    """Produkt- und Seitentexte: Formatierung erlauben, aktive Inhalte (Skripte usw.) entfernen."""
-    if not html:
-        return ""
-    prev = None
-    while prev != html:  # mehrfach, falls verschachtelt
-        prev = html
-        html = _DANGEROUS_TAGS.sub("", html)
-    html = _EVENT_ATTR.sub("", html)
-    return _JS_URL.sub(r'\1="#"', html)
+    """Produkt- und Seitentexte: nur erlaubte Formatierung; Skripte und alles Unbekannte werden entfernt."""
+    return nh3.clean(html, tags=_TAGS, attributes=_ATTRS, url_schemes={"http", "https", "mailto", "tel"}) if html else ""

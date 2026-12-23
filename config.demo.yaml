@@ -2,6 +2,7 @@
 # Start:  ERP_CONFIG=config.demo.yaml docker compose up -d --build   (Login: demo / demo)
 # NICHT für echte Daten verwenden.
 web:
+  two_factor: false   # nur für die Demo
   user: demo
   password: demo
 sync_interval_minutes: 10

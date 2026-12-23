@@ -19,7 +19,6 @@ from pathlib import Path
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -31,6 +30,7 @@ from .models import (Company, Invoice, Listing, Order, ShopPage, OrderItem, Prod
                      SyncState, EbayKontoloeschung, PurchaseOrderItem, SalesLine)
 from . import content as inhalte
 from . import accounting as buchhaltung
+from . import anmeldung
 from . import importer
 from . import security as sicher
 from . import settings as einst
@@ -151,11 +151,10 @@ def media(name: str):
     if not path.exists():
         raise HTTPException(404)
     return FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
-security = HTTPBasic()
 
 
 # Mitarbeiter-Rolle „lager“ darf nur Bestellungen, Drucken, Packen und Retouren
-LAGER_PATHS = ("/bestellung", "/stapel", "/druck", "/packen", "/retoure", "/labels", "/media", "/rechnung/")
+LAGER_PATHS = ("/bestellung", "/stapel", "/druck", "/packen", "/retoure", "/labels", "/media", "/rechnung/", "/logout")
 
 
 def _pw_hash(pw: str, salt: bytes) -> str:
@@ -172,20 +171,128 @@ def _user_ok(name: str, pw: str) -> str | None:
     return None
 
 
-def auth(request: Request, c: HTTPBasicCredentials = Depends(security)):
-    ip = sicher.client_ip(request)
-    if sicher.login_blocked(ip):  # Schutz gegen Passwort-Raten
-        raise HTTPException(429, "Zu viele Fehlversuche – bitte 15 Minuten warten.")
-    ok_user = secrets.compare_digest(c.username.encode(), cfg.web_user.encode())
-    ok_pw = secrets.compare_digest(c.password.encode(), cfg.web_password.encode())
-    role = "admin" if (ok_user and ok_pw) else _user_ok(c.username, c.password)
-    if not role:
-        sicher.login_failed(ip)
-        raise HTTPException(401, headers={"WWW-Authenticate": "Basic"})
-    sicher.login_ok(ip)
-    request.state.user, request.state.role = c.username, role
+def _account(name: str) -> tuple[str, str] | None:
+    """Rolle und Passwort-Stempel eines Benutzers. Ändert sich das Passwort, verfallen alte Sitzungen."""
+    if name == cfg.web_user:
+        return "admin", hashlib.sha256(f"{cfg.secret}:{cfg.web_password}".encode()).hexdigest()[:16]
+    with SessionLocal() as s:
+        u = (einst.get(cfg, s, "benutzer") or {}).get(name)
+    return (u.get("role", "lager"), u["hash"][:16]) if u else None
+
+
+def auth(request: Request):
+    data = anmeldung.unsign(cfg, "sitzung", request.cookies.get(anmeldung.COOKIE), anmeldung.SESSION_AGE)
+    acc = _account(data["u"]) if data else None
+    if acc and cfg.two_factor:
+        with SessionLocal() as s:
+            if anmeldung.state(cfg, s, data["u"]).get("sid") != data.get("sid"):
+                acc = None  # zweiter Faktor zurückgesetzt
+    if not acc or acc[1] != data.get("p"):
+        if request.method == "GET":
+            raise HTTPException(303, headers={"Location": "/login"})
+        raise HTTPException(401, "Bitte neu anmelden.")
+    role = acc[0]
+    request.state.user, request.state.role = data["u"], role
     if role == "lager" and request.url.path != "/" and not request.url.path.startswith(LAGER_PATHS):
         raise HTTPException(403, "Kein Zugriff – dieser Bereich ist nur für Administratoren.")
+
+
+# ---------------- Anmeldung ----------------
+
+def _set_cookie(request: Request, resp, name: str, value: str, max_age: int):
+    https = cfg.public_url.startswith("https") or request.headers.get("x-forwarded-proto") == "https"
+    resp.set_cookie(name, value, max_age=max_age, httponly=True, samesite="lax", secure=https)
+
+
+def _login_page(request: Request, step: str, status: int = 200, **ctx):
+    resp = templates.TemplateResponse(request, "login.html", {"step": step, "app_name": cfg.app_name, **ctx},
+                                      status_code=status)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _start_session(request: Request, resp, user: str):
+    data = {"u": user, "p": _account(user)[1]}
+    if cfg.two_factor:
+        with SessionLocal() as s:
+            data["sid"] = anmeldung.state(cfg, s, user).get("sid")
+    _set_cookie(request, resp, anmeldung.COOKIE, anmeldung.sign(cfg, "sitzung", data), anmeldung.SESSION_AGE)
+    resp.delete_cookie(anmeldung.PENDING)
+    return resp
+
+
+def _blocked(*keys: str) -> bool:
+    return any([sicher.login_blocked(k) for k in keys])
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_form(request: Request):
+    return _login_page(request, "password")
+
+
+@app.post("/login")
+def login(request: Request, user: str = Form(""), password: str = Form("")):
+    ip = sicher.client_ip(request)
+    if _blocked(ip):
+        return _login_page(request, "password", 429, error="Zu viele Fehlversuche – bitte 15 Minuten warten.")
+    admin = secrets.compare_digest(user.encode(), cfg.web_user.encode()) \
+        and secrets.compare_digest(password.encode(), cfg.web_password.encode())
+    if not admin and (user == cfg.web_user or not _user_ok(user, password)):
+        sicher.login_failed(ip)
+        return _login_page(request, "password", 401, error="Benutzer oder Passwort falsch.")
+    if not cfg.two_factor:
+        return _start_session(request, RedirectResponse("/", 303), user)
+    with SessionLocal() as s:
+        data = anmeldung.state(cfg, s, user)
+    pending = {"u": user}
+    if not data.get("secret"):
+        pending["new"] = secret = anmeldung.new_secret()
+        resp = _login_page(request, "setup", secret=secret, qr=anmeldung.qr_svg(secret, user, cfg.app_name))
+    else:
+        resp = _login_page(request, "code")
+    _set_cookie(request, resp, anmeldung.PENDING, anmeldung.sign(cfg, "schritt2", pending), anmeldung.PENDING_AGE)
+    return resp
+
+
+@app.post("/login/code")
+def login_code(request: Request, code: str = Form("")):
+    pending = anmeldung.unsign(cfg, "schritt2", request.cookies.get(anmeldung.PENDING), anmeldung.PENDING_AGE)
+    if not pending:
+        return RedirectResponse("/login", 303)
+    user, ip = pending["u"], sicher.client_ip(request)
+    if _blocked(ip, f"code:{user}"):
+        return _login_page(request, "password", 429, error="Zu viele Fehlversuche – bitte 15 Minuten warten.")
+    with SessionLocal() as s:
+        data = anmeldung.state(cfg, s, user)
+        if not data.get("secret") and pending.get("new"):  # Ersteinrichtung
+            step = anmeldung.match_step(pending["new"], code.strip().replace(" ", ""))
+            if step:
+                plain, hashed = anmeldung.recovery_codes()
+                anmeldung.save(cfg, s, user, {"secret": pending["new"], "last_step": step, "recovery": hashed,
+                                              "sid": secrets.token_hex(8)})
+                return _start_session(request, _login_page(request, "recovery", codes=plain), user)
+            ok, retry = False, {"step": "setup", "secret": pending["new"],
+                                "qr": anmeldung.qr_svg(pending["new"], user, cfg.app_name)}
+        else:
+            ok, retry = anmeldung.verify(cfg, s, user, code), {"step": "code"}
+    if not ok:
+        sicher.login_failed(ip)
+        sicher.login_failed(f"code:{user}")
+        return _login_page(request, status=401, error="Der Code stimmt nicht.", **retry)
+    sicher.login_ok(ip)
+    sicher.login_ok(f"code:{user}")
+    return _start_session(request, RedirectResponse("/", 303), user)
+
+
+@app.post("/logout", dependencies=[Depends(auth)])
+def logout(request: Request):
+    if cfg.two_factor:  # neue Sitzungsnummer -> meldet diesen Benutzer überall ab
+        with SessionLocal() as s:
+            data = anmeldung.state(cfg, s, request.state.user)
+            anmeldung.save(cfg, s, request.state.user, {**data, "sid": secrets.token_hex(8)})
+    resp = RedirectResponse("/login", 303)
+    resp.delete_cookie(anmeldung.COOKIE)
+    return resp
 
 
 def nav_counts() -> dict:
@@ -1439,7 +1546,7 @@ def tracking_form(request: Request):
 
 @app.post("/sendung", response_class=HTMLResponse)
 def tracking_lookup(request: Request, bestellnummer: str = Form(""), plz: str = Form("")):
-    if not sendung.allowed(request.client.host if request.client else "?"):
+    if not sendung.allowed(sicher.client_ip(request)):
         return _public(request, "sendung.html", o=None, noindex=True,
                        error="Zu viele Anfragen. Bitte versuchen Sie es in einigen Minuten erneut.")
     with SessionLocal() as s:
@@ -1826,6 +1933,7 @@ async def users_save(request: Request):
         users = einst.get(cfg, s, "benutzer") or {}
         if f.get("loeschen") == "ja":
             users.pop(name, None)
+            anmeldung.reset(s, name)
             msg = f"Benutzer {name} gelöscht"
         else:
             pw = f.get("passwort", "")

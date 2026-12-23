@@ -92,6 +92,7 @@
 <div class="layout">
 <nav class="side">
   <div class="logo">{{ app_name }}</div>
+  <form method="post" action="/logout" style="order:99;margin:12px"><button class="btn-light">Abmelden</button></form>
   {% set p = request.url.path %}
   <a href="/" class="{{ 'on' if p == '/' }}">Übersicht</a>
   {% if role != "lager" %}<a href="/shops" class="{{ 'on' if p.startswith('/shops') }}">Eigener Shop</a>{% endif %}

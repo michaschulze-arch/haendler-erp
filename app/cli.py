@@ -54,6 +54,8 @@ def main(argv=None):
         p6.add_argument("--test", action="store_true", help="nur eine Rechnung holen und prüfen")
         p6.add_argument("--anzahl", type=int, default=0)
         p6.add_argument("--bestand", action="store_true", help="Bestände aus Billbee übernehmen")
+    p7 = sub.add_parser("2fa-zuruecksetzen", help="Handy verloren: zweiten Faktor eines Benutzers neu einrichten lassen")
+    p7.add_argument("--benutzer", required=True)
     a = ap.parse_args(argv)
 
     cfg = load_config()
@@ -66,7 +68,13 @@ def main(argv=None):
     media = Path(__import__("os").environ.get("DATA_DIR", "./data")) / "media"
     laden.setup(cfg, None, media, ("", ""))
 
-    if a.cmd == "paket-import":
+    if a.cmd == "2fa-zuruecksetzen":
+        from . import anmeldung
+        with SessionLocal() as s:
+            anmeldung.reset(s, a.benutzer)
+        print("Zurückgesetzt – beim nächsten Anmelden neu einrichten.")
+
+    elif a.cmd == "paket-import":
         products = json.loads(Path(a.datei).read_text(encoding="utf-8-sig"))
         with SessionLocal() as s:
             company = s.scalar(select(Company).where(Company.key == a.firma))

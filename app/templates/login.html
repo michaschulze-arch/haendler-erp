@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anmelden – {{ app_name }}</title>
+<style>
+  body { font:15px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; background:#f3f5f8; color:#1c232b; margin:0; padding:40px 16px; }
+  .box { max-width:360px; margin:0 auto; background:#fff; border:1px solid #e1e5ea; border-radius:10px; padding:24px; }
+  h1 { font-size:20px; margin:0 0 14px; } label { display:block; margin-bottom:12px; font-weight:600; }
+  input { display:block; width:100%; box-sizing:border-box; font:inherit; padding:9px 10px; border:1px solid #c9d0d8; border-radius:7px; margin-top:4px; }
+  button, .btn { display:block; width:100%; box-sizing:border-box; text-align:center; font:inherit; font-weight:600; padding:10px; border:0; border-radius:7px; background:#1f5fa8; color:#fff; text-decoration:none; cursor:pointer; }
+  .err { background:#fdecea; color:#c0392b; padding:10px; border-radius:7px; margin-bottom:12px; }
+  code { word-break:break-all; } .qr { text-align:center; margin:12px 0; }
+</style></head><body><div class="box">
+<h1>{{ app_name }}</h1>
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+{% if step == "password" %}
+<form method="post" action="/login">
+  <label>Benutzer<input name="user" autocomplete="username" autofocus required></label>
+  <label>Passwort<input name="password" type="password" autocomplete="current-password" required></label>
+  <button>Weiter</button>
+</form>
+{% elif step == "code" %}
+<form method="post" action="/login/code">
+  <label>Code aus der Authenticator-App (oder Ersatzcode)<input name="code" autocomplete="one-time-code" autofocus required></label>
+  <button>Anmelden</button>
+</form>
+{% elif step == "setup" %}
+<p>Zwei-Schritte-Anmeldung einrichten: Öffnen Sie eine Authenticator-App (z. B. Google oder Microsoft Authenticator) und scannen Sie das Bild.</p>
+<div class="qr">{{ qr|safe }}</div>
+<p>Oder von Hand eingeben:<br><code>{{ secret }}</code></p>
+<form method="post" action="/login/code">
+  <label>6-stelliger Code aus der App<input name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
+  <button>Einrichten</button>
+</form>
+{% elif step == "recovery" %}
+<p><strong>Ersatzcodes – jetzt ausdrucken oder in den Passwort-Manager übernehmen.</strong> Jeder gilt einmal, falls das Handy fehlt. Sie werden nicht wieder angezeigt.</p>
+<p>{% for c in codes %}<code>{{ c }}</code><br>{% endfor %}</p>
+<a class="btn" href="/">Gespeichert – weiter</a>
+{% endif %}
+</div></body></html>
