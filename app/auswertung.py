@@ -214,6 +214,48 @@ def planning(s, company_id=None, supplier_id=None, brand="", lead_days=None, cov
                     "v30": last30, "v90": last90, "v365": last365, "tag": round(daily, 2), "saison": round(season, 2),
                     "reichweite": reach, "lieferzeit": lead, "bedarf": need, "vorschlag": suggest,
                     "lieferant": p.supplier.name if p.supplier else "",
-                    "lieferant_id": p.supplier_id, "faellig": due})
+                    "lieferant_id": p.supplier_id, "faellig": due, "ek": float(p.purchase_price or 0),
+                    "wert": suggest * float(p.purchase_price or 0)})
     out.sort(key=lambda r: (r["reichweite"] if r["reichweite"] is not None else 99999, -r["v90"]))
     return out
+
+
+def profit(s, von, bis, company_id=None, platform="", vat=19.0, fee=0.0, shipping=0.0) -> dict:
+    """Verkaufserlös gegen Einkaufspreis. Erlös netto = brutto / (1 + MwSt.), Gebühr in % vom Bruttoerlös,
+    Versand und Verpackung pauschal je Bestellung. Zeilen ohne Erlös oder Einkaufspreis zählen nicht mit."""
+    rows = s.execute(_filters(select(SalesLine.company_id, SalesLine.sku, SalesLine.ean, SalesLine.title,
+                                     SalesLine.qty, SalesLine.gross, SalesLine.order_ref)
+                              .where(SalesLine.day >= von, SalesLine.day < bis, SalesLine.gross > 0),
+                              company_id, platform)).all()
+    indexes, arts, missing, orders = {}, {}, {}, set()
+    skipped = 0.0
+    for cid, sku, ean, title, qty, gross, ref in rows:
+        by_sku, by_ean = indexes.setdefault(cid, _product_index(s, cid))
+        p = by_sku.get(sku) or by_ean.get(ean)
+        qty, gross = int(qty or 0), float(gross or 0)
+        if not p or not p.purchase_price:
+            skipped += gross
+            if p:
+                m = missing.setdefault(p.id, {"id": p.id, "sku": p.sku, "titel": p.name, "umsatz": 0.0})
+                m["umsatz"] += gross
+            continue
+        a = arts.setdefault(p.id, {"sku": p.sku, "titel": p.name or title, "menge": 0, "brutto": 0.0, "netto": 0.0,
+                                   "ware": 0.0, "gebuehr": 0.0})
+        net = gross / (1 + vat / 100)
+        a["menge"] += qty
+        a["brutto"] += gross
+        a["netto"] += net
+        a["ware"] += qty * float(p.purchase_price)
+        a["gebuehr"] += gross * fee / 100
+        orders.add((cid, ref))
+    out = list(arts.values())
+    for a in out:
+        a["gewinn"] = a["netto"] - a["ware"] - a["gebuehr"]
+        a["marge"] = a["gewinn"] / a["netto"] * 100 if a["netto"] else 0
+    out.sort(key=lambda a: a["gewinn"])  # Verlustbringer zuerst
+    total = {k: sum(a[k] for a in out) for k in ("brutto", "netto", "ware", "gebuehr", "gewinn")}
+    total["versand"] = len(orders) * shipping
+    total["gewinn"] -= total["versand"]
+    total["marge"] = total["gewinn"] / total["netto"] * 100 if total["netto"] else 0
+    return {"artikel": out, "summe": total, "ohne_ek": sorted(missing.values(), key=lambda m: -m["umsatz"]),
+            "nicht_gerechnet": skipped}

@@ -466,6 +466,11 @@ Für eine neuere Sicherung den Ordner frisch anlegen und vorher im alten `docker
 (löscht die Daten dieser Kopie). Je Firma ein eigener Ordner; gleichzeitig nur eine starten (Port 8000).
 Die Kopie enthält Kundendaten und Zugänge: Festplatte mit BitLocker verschlüsseln.
 
+### Gewinn
+**Auswertungen → Gewinn** stellt die Verkaufserlöse den Einkaufspreisen gegenüber (MwSt., Gebühren und Versand
+als Eingabe). Fehlende Einkaufspreise lassen sich dort direkt nachtragen. Unter **Einkaufsplanung** steht der
+Einkaufswert der vorgeschlagenen Mengen.
+
 ### Alte Verkäufe für die Bestellvorschläge
 - **Billbee:** `python -m app.cli billbee-archiv --firma <schlüssel>` und danach `auswertung-aufbauen`.
 - **Tricoma, JTL-Wawi:** Verkäufe als CSV ausgeben, unter **Einkaufsplanung → Alte Verkäufe einlesen** hochladen.

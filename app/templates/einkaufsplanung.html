@@ -32,17 +32,17 @@
 <input type="hidden" name="lieferant" value="{{ f.lieferant }}">
 <div class="table-wrap"><table>
   <tr><th>Artikel</th><th class="num">Bestand</th><th class="num">bestellt</th><th class="num">30 T</th><th class="num">90 T</th><th class="num">12 Mon.</th>
-    <th class="num">Ø/Tag</th><th class="num">Saison</th><th class="num">Reicht</th><th class="num">Bedarf</th><th class="num">Vorschlag</th></tr>
+    <th class="num">Ø/Tag</th><th class="num">Saison</th><th class="num">Reicht</th><th class="num">Bedarf</th><th class="num">Vorschlag</th><th class="num">Wert (EK)</th></tr>
   {% for r in rows %}
   <tr><td><strong>{{ r.sku }}</strong><br><span class="muted">{{ r.titel[:70] }}{% if r.lieferant %} · {{ r.lieferant }}{% endif %}</span></td>
     <td class="num">{{ r.bestand }}</td><td class="num">{{ r.bestellt or '' }}</td><td class="num">{{ r.v30 }}</td><td class="num">{{ r.v90 }}</td><td class="num">{{ r.v365 }}</td>
     <td class="num">{{ r.tag }}</td><td class="num">{{ r.saison }}</td>
     <td class="num" style="{{ 'color:#cf222e;font-weight:700' if r.reichweite is not none and r.reichweite < r.lieferzeit }}">{{ (r.reichweite ~ ' T') if r.reichweite is not none else '–' }}</td>
     <td class="num">{{ r.bedarf }}</td>
-    <td class="num"><input name="q_{{ r.id }}" type="number" min="0" value="{{ r.vorschlag }}" style="width:80px"></td></tr>
-  {% else %}<tr><td colspan="11" class="muted">Keine Artikel für diese Auswahl.</td></tr>{% endfor %}
+    <td class="num"><input name="q_{{ r.id }}" type="number" min="0" value="{{ r.vorschlag }}" style="width:80px"></td><td class="num">{{ '%.2f €'|format(r.wert) if r.ek else 'EK fehlt' }}</td></tr>
+  {% else %}<tr><td colspan="12" class="muted">Keine Artikel für diese Auswahl.</td></tr>{% endfor %}
 </table></div>
-<p><strong>Summe Vorschlag: {{ summe }} Stück</strong>
+<p><strong>Summe Vorschlag: {{ summe }} Stück · {{ '%.2f'|format(rows|sum(attribute='wert')) }} € Einkaufswert netto</strong>
   {% if f.lieferant %}<button>Als Bestellentwurf anlegen</button>{% else %}<span class="muted"> – zum Anlegen oben einen Lieferanten wählen</span>{% endif %}</p>
 </form>
 <p class="muted">Rot = reicht nicht bis zur nächsten Lieferung. Saisonfaktor über 1: im Vorjahr lief der kommende Zeitraum stärker als im Durchschnitt (z. B. Wintersocken im Herbst).</p>

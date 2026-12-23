@@ -1432,6 +1432,47 @@ def stats_page(request: Request, zeitraum: str = "30", von: str = "", bis: str =
                   von_d=a, bis_d=b - timedelta(days=1))
 
 
+@app.get("/auswertungen/gewinn", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def profit_page(request: Request, zeitraum: str = "30", firma: str = "", kanal: str = "", mwst: str = "19",
+                gebuehr: str = "0", versand: str = "0", msg: str = ""):
+    from . import auswertung as A
+
+    def num(v: str) -> float:
+        try:
+            return max(float(v.replace(",", ".")), 0)
+        except ValueError:
+            return 0.0
+
+    a, b, _, _ = _period(zeitraum, "", "")
+    with SessionLocal() as s:
+        comp = s.scalar(select(Company).where(Company.key == firma)) if firma else None
+        r = A.profit(s, a, b, comp.id if comp else None, kanal, num(mwst), num(gebuehr), num(versand))
+        kanaele = sorted(p for (p,) in s.execute(select(SalesLine.platform).distinct()).all() if p)
+        companies = s.scalars(select(Company).order_by(Company.name)).all()
+    return render(request, "gewinn.html", r=r, companies=companies, kanaele=kanaele, msg=msg,
+                  f={"zeitraum": zeitraum, "firma": firma, "kanal": kanal, "mwst": mwst, "gebuehr": gebuehr,
+                     "versand": versand})
+
+
+@app.post("/auswertungen/gewinn/ek", dependencies=[Depends(auth)])
+async def profit_prices(request: Request):
+    form = await request.form()
+    saved = 0
+    with SessionLocal() as s:
+        for key, value in form.items():
+            v = str(value).strip().replace("€", "").replace(",", ".")
+            if not key.startswith("ek_") or not v:
+                continue
+            try:
+                price, p = float(v), s.get(Product, int(key[3:]))
+            except ValueError:
+                continue
+            if p and 0 < price < 100000:
+                p.purchase_price, saved = price, saved + 1
+        s.commit()
+    return RedirectResponse("/auswertungen/gewinn?msg=" + quote(f"{saved} Einkaufspreise gespeichert"), 303)
+
+
 @app.get("/auswertungen/artikel.csv", dependencies=[Depends(auth)])
 def stats_csv(zeitraum: str = "30", von: str = "", bis: str = "", kanal: str = "", marke: str = ""):
     from . import auswertung as A

@@ -4,6 +4,7 @@
 {% macro delta(a, b) %}{% if b %}{% set d = (a - b) / b * 100 %}<span style="color:{{ '#1a7f37' if d >= 0 else '#cf222e' }}">{{ '+' if d >= 0 }}{{ '%.0f'|format(d) }} %</span>{% else %}<span class="muted">–</span>{% endif %}{% endmacro %}
 {% block content %}
 <h1>Auswertungen</h1>
+<p><a class="btn btn-light" href="/auswertungen/gewinn">Gewinn: Verkauf gegen Einkauf</a></p>
 {% if msg %}<div class="card">{{ msg }}</div>{% endif %}
 {% if not n_lines %}
 <div class="card"><strong>Noch keine Daten.</strong> Einmal aus dem Billbee-Archiv aufbauen (dauert bei 85.000 Bestellungen ein paar Minuten):

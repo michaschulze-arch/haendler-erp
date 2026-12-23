@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Gewinn{% endblock %}
+{% macro eur(v) %}{{ '{:,.2f}'.format(v).replace(',', 'X').replace('.', ',').replace('X', '.') }} €{% endmacro %}
+{% block content %}
+<h1>Gewinn: Verkauf gegen Einkauf</h1>
+{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
+<p><a href="/auswertungen">← Auswertungen</a></p>
+<form class="filters" method="get">
+  <select name="zeitraum">{% for k, v in [("30","Letzte 30 Tage"),("monat","Dieser Monat"),("vormonat","Letzter Monat"),("jahr","Dieses Jahr"),("vorjahr","Letztes Jahr"),("365","Letzte 12 Monate")] %}
+    <option value="{{ k }}" {{ 'selected' if f.zeitraum == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="firma"><option value="">Alle Firmen</option>{% for c in companies %}<option value="{{ c.key }}" {{ 'selected' if f.firma == c.key }}>{{ c.name }}</option>{% endfor %}</select>
+  <select name="kanal"><option value="">Alle Kanäle</option>{% for k in kanaele %}<option {{ 'selected' if f.kanal == k }}>{{ k }}</option>{% endfor %}</select>
+  <label>MwSt. % <input name="mwst" value="{{ f.mwst }}" style="width:60px"></label>
+  <label>Gebühren % <input name="gebuehr" value="{{ f.gebuehr }}" style="width:60px"></label>
+  <label>Versand je Bestellung € <input name="versand" value="{{ f.versand }}" style="width:70px"></label>
+  <button class="btn-light">Berechnen</button>
+</form>
+<div class="grid">
+  <div class="card"><span class="muted">Erlös netto</span><div style="font-size:24px;font-weight:700">{{ eur(r.summe.netto) }}</div>brutto {{ eur(r.summe.brutto) }}</div>
+  <div class="card"><span class="muted">Wareneinsatz</span><div style="font-size:24px;font-weight:700">{{ eur(r.summe.ware) }}</div></div>
+  <div class="card"><span class="muted">Gebühren und Versand</span><div style="font-size:24px;font-weight:700">{{ eur(r.summe.gebuehr + r.summe.versand) }}</div></div>
+  <div class="card"><span class="muted">Gewinn</span><div style="font-size:24px;font-weight:700;color:{{ '#1a7f37' if r.summe.gewinn >= 0 else '#cf222e' }}">{{ eur(r.summe.gewinn) }}</div>Marge {{ '%.1f'|format(r.summe.marge) }} %</div>
+</div>
+<p class="muted">Schätzung vor Werbung, Miete, Personal und Retouren; gerechnet mit den heutigen Einkaufspreisen. Gebühren und Versand
+stimmen nur so gut wie Ihre Eingabe (je Kanal getrennt ansehen).
+{% if r.nicht_gerechnet %}<strong>{{ eur(r.nicht_gerechnet) }} Bruttoumsatz fehlen in dieser Rechnung</strong>, weil Artikel oder Einkaufspreis nicht hinterlegt sind.{% endif %}</p>
+{% if r.ohne_ek %}
+<div class="card"><strong>Einkaufspreise nachtragen</strong> (netto je Stück)
+  <form method="post" action="/auswertungen/gewinn/ek">
+    <table>{% for m in r.ohne_ek[:50] %}<tr><td>{{ m.sku }}</td><td class="hide-m">{{ m.titel[:70] }}</td><td class="num">{{ eur(m.umsatz) }} Umsatz</td>
+      <td><input name="ek_{{ m.id }}" inputmode="decimal" style="width:90px"></td></tr>{% endfor %}</table>
+    <button>Speichern</button></form></div>
+{% endif %}
+<div class="table-wrap"><table>
+  <tr><th>Artikel</th><th class="num">Menge</th><th class="num">Erlös netto</th><th class="num">Wareneinsatz</th><th class="num">Gebühren</th><th class="num">Gewinn vor Versand</th><th class="num">Marge</th></tr>
+  {% for a in r.artikel %}<tr><td><strong>{{ a.sku }}</strong><br><span class="muted">{{ a.titel[:70] }}</span></td><td class="num">{{ a.menge }}</td>
+    <td class="num">{{ eur(a.netto) }}</td><td class="num">{{ eur(a.ware) }}</td><td class="num">{{ eur(a.gebuehr) }}</td>
+    <td class="num" style="color:{{ '#1a7f37' if a.gewinn >= 0 else '#cf222e' }}">{{ eur(a.gewinn) }}</td><td class="num">{{ '%.1f'|format(a.marge) }} %</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">Keine Verkäufe mit Einkaufspreis im Zeitraum.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

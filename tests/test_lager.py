@@ -95,3 +95,17 @@ def test_offline_sperrt_verbindungen_nach_draussen():
         assert socket.getaddrinfo("127.0.0.1", 80)
     finally:
         offline.freigeben()
+
+
+def test_gewinn_rechnet_netto_minus_einkauf_und_meldet_fehlende_preise():
+    from app import auswertung
+    from app.models import SalesLine
+    s, c, p = db()
+    p.purchase_price = 4
+    s.add(Product(company_id=c.id, sku="S2", name="ohne EK"))
+    for sku, gross in (("S1", 23.8), ("S2", 10.0)):
+        s.add(SalesLine(company_id=c.id, day=datetime(2026, 12, 1), sku=sku, qty=2, gross=gross, order_ref="1"))
+    s.commit()
+    r = auswertung.profit(s, datetime(2026, 11, 1), datetime(2027, 1, 1), c.id, vat=19, fee=10, shipping=3)
+    assert round(r["summe"]["gewinn"], 2) == round(20 - 8 - 2.38 - 3, 2)
+    assert r["nicht_gerechnet"] == 10 and [m["sku"] for m in r["ohne_ek"]] == ["S2"]
