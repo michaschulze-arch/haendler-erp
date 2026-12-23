@@ -1,10 +1,12 @@
 """Shopify Admin GraphQL API.
 
-Benötigt: shop (z. B. "mein-shop" für mein-shop.myshopify.com) und
-access_token einer eigenen App (Einstellungen > Apps > Apps entwickeln)
-mit den Rechten read_orders (Stufe 1) sowie write_orders und
-write_merchant_managed_fulfillment_orders (für Tracking, Stufe 2).
+Benötigt: shop (z. B. "mein-shop" für mein-shop.myshopify.com) und entweder
+client_id + client_secret einer App aus dem Shopify Dev Dashboard (holt sich selbst
+ein 24 Stunden gültiges Token) oder access_token einer älteren, im Shop-Admin
+angelegten App. Rechte: read_orders, write_orders (Tracking, Belege),
+read_/write_merchant_managed_fulfillment_orders, write_files (Belege).
 """
+import time
 from datetime import datetime
 
 import httpx
@@ -63,6 +65,21 @@ mutation($f: [FileUpdateInput!]!) { fileUpdate(files: $f) { userErrors { field m
 """
 
 
+STAGED_UPLOAD = """
+mutation($input: [StagedUploadInput!]!) {
+  stagedUploadsCreate(input: $input) { stagedTargets { url resourceUrl parameters { name value } } userErrors { field message } }
+}
+"""
+FILE_CREATE = """
+mutation($files: [FileCreateInput!]!) { fileCreate(files: $files) { files { id } userErrors { field message } } }
+"""
+METAFIELDS_SET = """
+mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { field message } } }
+"""
+
+_TOKENS: dict[tuple, tuple[str, float]] = {}  # (shop, client_id) -> (Token, gültig bis)
+
+
 class ShopifyConnector(Connector):
     channel = "shopify"
     title = "Shopify"
@@ -70,10 +87,60 @@ class ShopifyConnector(Connector):
     image_alt = True
     limits = {"title": 255, "seo_title": 70, "seo_description": 320}
     fields = [("shop", "Shop-Name (aus mein-shop.myshopify.com nur „mein-shop“)", "text"),
-              ("access_token", "Admin-API-Zugriffstoken (shpat_…)", "secret")]
-    help = ("Shopify-Admin → Einstellungen → Apps → <b>Apps entwickeln</b> → App erstellen → Admin-API-Rechte: read_orders, write_orders, "
+              ("client_id", "Client-ID (App aus dem Dev Dashboard)", "text"),
+              ("client_secret", "Client-Secret", "secret"),
+              ("access_token", "Nur bei älterer App: Zugriffstoken (shpat_…)", "secret")]
+    help = ("<b>dev.shopify.com</b> (Dev Dashboard) → App erstellen → Admin-API-Rechte: read_orders, write_orders, "
             "read_products, write_products, read_inventory, write_inventory, read_merchant_managed_fulfillment_orders, "
-            "write_merchant_managed_fulfillment_orders, read_locations → installieren → Token kopieren (wird nur einmal angezeigt).")
+            "write_merchant_managed_fulfillment_orders, read_locations, write_files → Version veröffentlichen → im eigenen "
+            "Shop installieren → unter „Settings“ Client-ID und Secret kopieren. App und Shop müssen in derselben "
+            "Shopify-Organisation liegen. Eine früher im Shop-Admin angelegte App funktioniert mit ihrem Token weiter.")
+
+    def _token(self, client) -> str:
+        cid, secret = self.cred.get("client_id"), self.cred.get("client_secret")
+        if not (cid and secret):
+            return self.cred["access_token"]
+        key = (self.cred["shop"], cid, secret)
+        token, until = _TOKENS.get(key, ("", 0))
+        if time.time() < until:
+            return token
+        r = client.post(f"https://{self.cred['shop']}.myshopify.com/admin/oauth/access_token",
+                        data={"grant_type": "client_credentials", "client_id": cid, "client_secret": secret})
+        if r.status_code >= 300:
+            raise RuntimeError(f"Shopify-Anmeldung: HTTP {r.status_code} {r.text[:300]}")
+        body = r.json()
+        _TOKENS[key] = (body["access_token"], time.time() + int(body.get("expires_in", 86399)) - 300)
+        return body["access_token"]
+
+    def upload_invoice(self, order, invoice_number, pdf: bytes, is_correction: bool, total: str, vat: str):
+        key = "rechnungskorrektur" if is_correction else "rechnung"
+        self._attach(order, key, f"{key}-{invoice_number}.pdf", pdf)
+
+    def upload_delivery_note(self, order, pdf: bytes):
+        self._attach(order, "lieferschein", f"lieferschein-{order.external_id.lstrip('#')}.pdf", pdf)
+
+    def _attach(self, order, key: str, filename: str, pdf: bytes):
+        """PDF unter „Dateien“ hochladen und als Metafeld erp.<key> an die Bestellung hängen."""
+        with httpx.Client(timeout=60) as client:
+            res = self._gql(client, STAGED_UPLOAD, {"input": [{
+                "resource": "FILE", "filename": filename, "mimeType": "application/pdf",
+                "httpMethod": "POST"}]})["stagedUploadsCreate"]
+            if res["userErrors"]:
+                raise RuntimeError(f"Shopify Upload: {res['userErrors']}")
+            target = res["stagedTargets"][0]
+            up = client.post(target["url"], data={p["name"]: p["value"] for p in target["parameters"]},
+                             files={"file": (filename, pdf, "application/pdf")})
+            if up.status_code >= 300:
+                raise RuntimeError(f"Shopify Upload: HTTP {up.status_code}")
+            res = self._gql(client, FILE_CREATE, {"files": [{
+                "originalSource": target["resourceUrl"], "contentType": "FILE"}]})["fileCreate"]
+            if res["userErrors"]:
+                raise RuntimeError(f"Shopify Datei: {res['userErrors']}")
+            res = self._gql(client, METAFIELDS_SET, {"m": [{
+                "ownerId": order.raw["id"], "namespace": "erp", "key": key,
+                "type": "file_reference", "value": res["files"][0]["id"]}]})["metafieldsSet"]
+            if res["userErrors"]:
+                raise RuntimeError(f"Shopify Metafeld: {res['userErrors']}")
 
     def fetch_listings(self, known_skus):
         out, cursor = [], None
@@ -134,7 +201,7 @@ class ShopifyConnector(Connector):
     def _gql(self, client, query, variables):
         version = self.cred.get("api_version", "2025-10")
         url = f"https://{self.cred['shop']}.myshopify.com/admin/api/{version}/graphql.json"
-        r = client.post(url, headers={"X-Shopify-Access-Token": self.cred["access_token"]},
+        r = client.post(url, headers={"X-Shopify-Access-Token": self._token(client)},
                         json={"query": query, "variables": variables})
         r.raise_for_status()
         body = r.json()
@@ -160,10 +227,10 @@ class ShopifyConnector(Connector):
     def fetch_orders(self, since: datetime) -> list[NOrder]:
         version = self.cred.get("api_version", "2025-10")
         url = f"https://{self.cred['shop']}.myshopify.com/admin/api/{version}/graphql.json"
-        headers = {"X-Shopify-Access-Token": self.cred["access_token"]}
         q = f"updated_at:>'{since.strftime('%Y-%m-%dT%H:%M:%SZ')}'"
         cursor, result = None, []
         with httpx.Client(timeout=60) as client:
+            headers = {"X-Shopify-Access-Token": self._token(client)}
             while True:
                 r = client.post(url, headers=headers,
                                 json={"query": QUERY, "variables": {"cursor": cursor, "q": q}})

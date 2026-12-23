@@ -124,7 +124,9 @@ companies:
         active: false
         credentials:
           shop: "mein-shop"        # aus mein-shop.myshopify.com
-          access_token: "shpat_xxxx"
+          client_id: "xxxx"          # App aus dem Shopify Dev Dashboard
+          client_secret: "xxxx"
+          # access_token: "shpat_xxxx"  # nur bei einer älteren App aus dem Shop-Admin
           notify_customer: true    # Versandbestätigung von Shopify an den Kunden
 
       - key: muster-ebay

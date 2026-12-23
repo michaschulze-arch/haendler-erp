@@ -204,7 +204,7 @@ class Invoice(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     emailed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    uploaded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # Amazon
+    uploaded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # Amazon / Shopify
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     company: Mapped[Company] = relationship()
 

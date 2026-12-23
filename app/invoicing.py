@@ -414,7 +414,7 @@ def create_correction(cfg: Config, s, invoice_id: int, items: dict | None = None
 # ---------------------------------------------------------------- Zustellung
 
 def deliver(cfg: Config, s, invoice_id: int) -> str:
-    """Rechnung an den Kunden: per E-Mail oder Upload zu Amazon (je nach Konto)."""
+    """Rechnung zustellen: per E-Mail, Upload zu Amazon oder an die Shopify-Bestellung (je nach Konto)."""
     from .connectors import get_connector
     inv = s.scalar(select(Invoice).options(selectinload(Invoice.company)).where(Invoice.id == invoice_id))
     o = s.get(Order, inv.order_id) if inv.order_id else None
@@ -423,18 +423,31 @@ def deliver(cfg: Config, s, invoice_id: int) -> str:
         raise InvoiceError("Für dieses Konto ist keine Zustellung eingestellt")
     pdf = Path(inv.pdf_path).read_bytes()
     try:
-        if acc.invoice_delivery == "amazon_upload":
-            get_connector("amazon", acc.credentials).upload_invoice(
-                o, inv.number, pdf, inv.kind == "korrektur", str(inv.gross), str(inv.tax))
-            inv.uploaded_at, inv.last_error = datetime.utcnow(), None
-            msg = "an Amazon hochgeladen"
-        else:
+        mode, done = acc.invoice_delivery, []
+        if mode in ("email", "email+shopify_upload") and not (mode != "email" and inv.emailed_at):
             to = inv.customer.get("email")
             if not to:
                 raise InvoiceError("Keine Kunden-E-Mail vorhanden")
             _send_mail(cfg, inv, to, pdf)
             inv.emailed_at, inv.last_error = datetime.utcnow(), None
-            msg = f"an {to} gesendet"
+            s.commit()  # bei Fehler danach nicht erneut mailen
+            done.append(f"an {to} gesendet")
+        if mode == "amazon_upload":
+            get_connector("amazon", acc.credentials).upload_invoice(
+                o, inv.number, pdf, inv.kind == "korrektur", str(inv.gross), str(inv.tax))
+            inv.uploaded_at, inv.last_error = datetime.utcnow(), None
+            done.append("an Amazon hochgeladen")
+        if mode in ("shopify_upload", "email+shopify_upload"):
+            if acc.channel != "shopify":
+                raise InvoiceError("Upload zu Shopify geht nur bei Shopify-Konten")
+            shop = get_connector("shopify", acc.credentials)
+            shop.upload_invoice(o, inv.number, pdf, inv.kind == "korrektur", str(inv.gross), str(inv.tax))
+            if inv.kind != "korrektur":
+                from . import packliste
+                shop.upload_delivery_note(o, packliste.delivery_notes(cfg, s, [o.id])[o.id])
+            inv.uploaded_at, inv.last_error = datetime.utcnow(), None
+            done.append("an die Shopify-Bestellung gehängt")
+        msg = ", ".join(done)
     except Exception as e:
         inv.last_error = str(e)[:2000]
         s.commit()

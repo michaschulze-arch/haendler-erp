@@ -96,10 +96,21 @@ Bei mehreren Amazon-Konten wiederholen Sie Schritt 4 in jedem Konto oder legen
 dort jeweils eine eigene App an.
 
 ### Shopify
-Shop-Admin → Einstellungen → Apps → **Apps entwickeln** → App erstellen →
-Admin-API-Rechte: `read_orders`, `write_orders`, `read_merchant_managed_fulfillment_orders`,
-`write_merchant_managed_fulfillment_orders` → installieren → Token `shpat_...`
-kopieren (wird nur einmal angezeigt).
+1. [Dev Dashboard](https://dev.shopify.com) → App erstellen.
+2. Admin-API-Rechte: `read_orders`, `write_orders`, `read_merchant_managed_fulfillment_orders`,
+   `write_merchant_managed_fulfillment_orders`, `write_files`. Für Inhalte und Bestand zusätzlich
+   `read_products`, `write_products`, `read_inventory`, `write_inventory`, `read_locations`.
+3. Version veröffentlichen und die App im eigenen Shop installieren.
+4. Unter **Settings** Client-ID und Client-Secret kopieren (`client_id`, `client_secret`).
+   App und Shop müssen in derselben Shopify-Organisation liegen.
+
+Eine früher im Shop-Admin angelegte App läuft mit ihrem Token (`access_token`) weiter.
+
+**Belege an die Bestellung hängen** (`invoice_delivery: shopify_upload` oder
+`email+shopify_upload`): Rechnung und Lieferschein werden unter „Dateien“ hochgeladen und
+als Metafelder `erp.rechnung` und `erp.lieferschein` mit der Bestellung verknüpft.
+Achtung: Dateien bei Shopify sind für jeden abrufbar, der den Link kennt, und die Belege
+enthalten Kundenadressen.
 
 ### eBay
 developer.ebay.com → Konto anlegen → **Production Keyset** (`client_id`,

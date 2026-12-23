@@ -17,7 +17,7 @@ class AccountConfig:
     credentials: dict = field(default_factory=dict)
     dhl: str | None = None   # welches DHL-Konto für dieses Verkaufskonto (Standard)
     invoices: bool = True    # Rechnungen für dieses Konto erstellen (OTTO: aus)
-    invoice_delivery: str = "keine"  # keine | email (an Kunden) | amazon_upload
+    invoice_delivery: str = "keine"  # keine | email (an Kunden) | amazon_upload | shopify_upload | email+shopify_upload
     stock_sync: str = "aus"          # aus | vorschau | an
     stock_buffer: int = 0            # so viele Stück zurückhalten (Sicherheitspuffer)
 
