@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 {% if fehler %}<div class="msg err">{{ fehler }}</div>{% endif %}
+{% if ok %}<div class="msg ok">{{ ok }}</div>{% endif %}
 <h1>Einkauf</h1>
 <h3>Bestellvorschläge</h3>
 <p class="muted">Artikel, deren verfügbarer Bestand plus bereits bestellte Menge den Mindestbestand erreicht.
@@ -51,4 +52,14 @@ Es wird nichts automatisch bestellt: Aus einem Vorschlag entsteht zuerst ein Ent
   <tr><td colspan="6" class="muted">Noch keine Bestellungen.</td></tr>
   {% endfor %}
 </table>
+
+<div class="card" style="margin-top:24px">
+  <strong>Auftrags-App „Socken-Aufträge“ verbinden</strong>
+  <p class="muted">{% if app_url %}Verbunden mit {{ app_url }}. Beim Senden einer Bestellung können Sie die App wählen.{% else %}Adresse und Schlüssel stehen in der App unter Konto, „ERP verbinden“.{% endif %}</p>
+  <form method="post" action="/einkauf/auftragsapp" class="filters">
+    <input name="url" type="url" required placeholder="https://auftraege.ihre-domain.de" value="{{ app_url }}">
+    <input name="schluessel" type="password" autocomplete="off" placeholder="{{ 'Schlüssel (gespeichert)' if app_url else 'Schlüssel' }}">
+    <button>Speichern</button>
+  </form>
+</div>
 {% endblock %}

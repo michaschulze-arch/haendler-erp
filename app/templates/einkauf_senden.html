@@ -19,4 +19,15 @@
     <p><button>Jetzt an {{ po.supplier.name }} senden</button></p>
   </form>
 </div>
+{% if app_url %}
+<div class="card">
+  <h3>Oder an die Auftrags-App übergeben</h3>
+  <p>Die Bestellung erscheint in der App „Socken-Aufträge“ unter Sockenshoppen. Dort geben Sie sie für die Produktion frei. Es wird keine E-Mail verschickt.</p>
+  <form method="post" action="/einkauf/{{ po.id }}/uebergeben">
+    <p><label>Gewünschter Liefertermin <input type="date" name="termin"></label></p>
+    <label><input type="checkbox" name="bestaetigt" value="ja" required> Ich habe die Bestellung geprüft.</label>
+    <p><button>An Auftrags-App übergeben</button></p>
+  </form>
+</div>
+{% endif %}
 {% endblock %}

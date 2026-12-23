@@ -37,6 +37,7 @@ from . import settings as einst
 from . import tracking as sendung
 from . import stock_sync as bestand
 from . import invoicing as rechnung
+from . import auftragsapp
 from . import purchasing as einkauf
 import re
 from fastapi.responses import Response
@@ -884,7 +885,7 @@ def _back(url: str, err: Exception | None = None):
 
 
 @app.get("/einkauf", response_class=HTMLResponse, dependencies=[Depends(auth)])
-def purchasing(request: Request, fehler: str = ""):
+def purchasing(request: Request, fehler: str = "", ok: str = ""):
     with SessionLocal() as s:
         groups = einkauf.suggestions(s)
         pos = s.scalars(select(PurchaseOrder).options(
@@ -892,8 +893,29 @@ def purchasing(request: Request, fehler: str = ""):
             selectinload(PurchaseOrder.company)).order_by(PurchaseOrder.created_at.desc()).limit(100)).all()
         companies = s.scalars(select(Company).order_by(Company.name)).all()
         suppliers = s.scalars(select(Supplier).order_by(Supplier.name)).all()
+        app_url = auftragsapp.verbindung(cfg, s).get("url", "")
     return render(request, "einkauf.html", groups=groups, pos=pos, companies=companies,
-                  suppliers=suppliers, fehler=fehler)
+                  suppliers=suppliers, fehler=fehler, ok=ok, app_url=app_url)
+
+
+@app.post("/einkauf/auftragsapp", dependencies=[Depends(auth)])
+def po_app_settings(url: str = Form(...), schluessel: str = Form("")):
+    with SessionLocal() as s:
+        try:
+            auftragsapp.speichern(cfg, s, url, schluessel)
+        except einkauf.PurchaseError as e:
+            return _back("/einkauf", e)
+    return _back("/einkauf?ok=" + quote("Auftrags-App ist verbunden"))
+
+
+@app.post("/einkauf/{po_id}/uebergeben", dependencies=[Depends(auth)])
+def po_handover(po_id: int, bestaetigt: str = Form(""), termin: str = Form("")):
+    with SessionLocal() as s:
+        try:
+            auftragsapp.uebergeben(cfg, s, po_id, confirmed=(bestaetigt == "ja"), termin=termin)
+        except einkauf.PurchaseError as e:
+            return _back(f"/einkauf/{po_id}/senden", e)
+    return _back(f"/einkauf/{po_id}?ok=" + quote("An die Auftrags-App übergeben. Bitte dort in der Rubrik Sockenshoppen freigeben."))
 
 
 @app.post("/einkauf/entwurf", dependencies=[Depends(auth)])
@@ -944,10 +966,11 @@ def po_pdf(po_id: int):
 def po_confirm(request: Request, po_id: int, fehler: str = ""):
     with SessionLocal() as s:
         po = einkauf.load(s, po_id)
+        app_url = auftragsapp.verbindung(cfg, s).get("url", "")
     if po.status != "entwurf":
         return _back(f"/einkauf/{po_id}")
     cc = next((c for c in cfg.companies if c.key == po.company.key), None)
-    return render(request, "einkauf_senden.html", po=po, fehler=fehler,
+    return render(request, "einkauf_senden.html", po=po, fehler=fehler, app_url=app_url,
                   smtp_ok=bool(cc and cc.smtp.get("host")), bcc=cc.email if cc else "")
 
 
