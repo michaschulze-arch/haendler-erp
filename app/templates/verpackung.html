@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Verpackungsmengen{% endblock %}
+{% block content %}
+<h1>Verpackungsmengen {{ jahr }}</h1>
+<p><a href="/auswertungen">← Auswertungen</a> · <a href="?jahr={{ jahr - 1 }}">{{ jahr - 1 }}</a> · <a href="?jahr={{ jahr + 1 }}">{{ jahr + 1 }}</a></p>
+<p class="muted">Schätzung: hier erstellte DHL-Labels × Verpackungsgewicht aus den Firmendaten. Pakete aus Billbee, von Amazon (FBA)
+oder von Hand sind nicht enthalten. Für die Meldung an LUCID und das duale System bitte mit den Einkaufsbelegen abgleichen.</p>
+<div class="table-wrap"><table><tr><th>Firma</th><th>LUCID-Nummer</th><th>Duales System</th><th class="num">Pakete</th><th class="num">Papier (kg)</th><th class="num">Kunststoff (kg)</th></tr>
+  {% for r in rows %}<tr><td>{{ r.firma }}</td><td>{{ r.lucid or '–' }}</td><td>{{ r.system or '–' }}</td><td class="num">{{ r.pakete }}</td>
+    <td class="num">{{ '%.1f'|format(r.papier) }}</td><td class="num">{{ '%.1f'|format(r.kunststoff) }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

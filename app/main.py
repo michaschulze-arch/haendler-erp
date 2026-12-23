@@ -36,6 +36,7 @@ from . import anmeldung
 from . import zahlungen
 from . import lager
 from . import protokoll
+from . import produktdaten
 from . import rechte
 from . import datenschutz
 from . import importer
@@ -882,6 +883,7 @@ def stock(request: Request, company: str = "", only_low: bool = False, group: st
                      "company": companies[p.company_id]})
     return render(request, "stock.html", rows=rows, companies=list(companies.values()),
                   suppliers=suppliers, groups=groups,
+                  ohne_pflicht=sum(1 for r in rows if produktdaten.missing(r["p"])),
                   f={"company": company, "only_low": only_low, "group": group, "q": q,
                      "supplier": supplier})
 
@@ -898,7 +900,7 @@ def product_edit(request: Request, product_id: int, ok: str = ""):
     names = {a.key: a.name for a in cfg.accounts}
     master = {**inhalte.EMPTY, **(p.content or {})}
     return render(request, "artikel.html", p=p, company=company, suppliers=suppliers, ok=ok,
-                  listings=listings, names=names, master=master)
+                  listings=listings, names=names, master=master, pflichtfelder=produktdaten.FIELDS)
 
 
 @app.post("/lager/artikel/{product_id}", dependencies=[Depends(auth)])
@@ -958,6 +960,25 @@ def stock_journal_csv(sku: str = ""):
                     m.qty, m.stock_after])
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="lagerjournal.csv"'})
+
+
+@app.post("/lager/artikel/{product_id}/pflichtangaben", dependencies=[Depends(auth)])
+async def compliance_save(request: Request, product_id: int):
+    form = await request.form()
+    with SessionLocal() as s:
+        p = s.get(Product, product_id)
+        if not p:
+            raise HTTPException(404)
+        n = produktdaten.save(s, p, form, form.get("marke") == "ja")
+    return RedirectResponse(f"/lager/artikel/{product_id}?ok=" + quote(f"Pflichtangaben für {n} Artikel gespeichert"), 303)
+
+
+@app.get("/lager/pflichtangaben.csv", dependencies=[Depends(auth)])
+def compliance_csv():
+    with SessionLocal() as s:
+        products = s.scalars(select(Product).order_by(Product.sku)).all()
+    return Response(produktdaten.as_csv(products), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="pflichtangaben.csv"'})
 
 
 @app.get("/lieferanten", response_class=HTMLResponse, dependencies=[Depends(auth)])
@@ -1474,6 +1495,23 @@ def statistics_page(request: Request, ansicht: str = "monat", firma: str = "", k
     return render(request, "statistik.html", r=r, companies=companies, kanaele=kanaele,
                   shop_names=sorted({names.get(x, x) for x in raw}),
                   f={"ansicht": ansicht, "firma": firma, "kanal": kanal, "shop": shop, "q": q[:100]})
+
+
+@app.get("/auswertungen/verpackung", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def packaging_page(request: Request, jahr: int = 0):
+    jahr = jahr if 2000 < jahr < 2100 else datetime.utcnow().year
+    rows = []
+    with SessionLocal() as s:
+        for c in s.scalars(select(Company).order_by(Company.name)).all():
+            cc = next((x for x in cfg.companies if x.key == c.key), None)
+            inv = (cc.invoice if cc else {}) or {}
+            sent = s.scalar(select(func.count()).select_from(Order).where(
+                Order.company_id == c.id, Order.label_created_at >= datetime(jahr, 1, 1),
+                Order.label_created_at < datetime(jahr + 1, 1, 1))) or 0
+            rows.append({"firma": c.name, "lucid": inv.get("lucid", ""), "system": inv.get("dual_system", ""),
+                         "pakete": sent, "papier": sent * int(inv.get("pack_paper") or 0) / 1000,
+                         "kunststoff": sent * int(inv.get("pack_plastic") or 0) / 1000})
+    return render(request, "verpackung.html", rows=rows, jahr=jahr)
 
 
 @app.get("/auswertungen/gewinn", response_class=HTMLResponse, dependencies=[Depends(auth)])
@@ -2068,6 +2106,10 @@ async def company_save(request: Request):
             "invoice": {"street": f.get("street", "").strip(), "zip": f.get("zip", "").strip(), "city": f.get("city", "").strip(),
                         "vat_id": f.get("vat_id", "").strip(), "tax_number": f.get("tax_number", "").strip(),
                         "prefix": f.get("prefix", "RE-").strip() or "RE-", "oss": f.get("oss") == "ja",
+                        "eori": f.get("eori", "").strip(), "lucid": f.get("lucid", "").strip(),
+                        "dual_system": f.get("dual_system", "").strip(),
+                        "pack_paper": max(int(f.get("pack_paper") or 0), 0),
+                        "pack_plastic": max(int(f.get("pack_plastic") or 0), 0),
                         "footer": [l.strip() for l in (f.get("footer") or "").splitlines() if l.strip()]},
             "smtp": {"host": f.get("smtp_host", "").strip(), "port": int(f.get("smtp_port") or 587),
                      "user": f.get("smtp_user", "").strip(), "password": smtp_pw, "from": f.get("smtp_from", "").strip()},

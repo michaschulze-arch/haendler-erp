@@ -8,6 +8,7 @@ from datetime import datetime
 
 from sqlalchemy import select
 
+from . import produktdaten
 from .config import Config
 from .connectors import CONNECTORS, get_connector
 from .models import Company, Listing, Product
@@ -163,6 +164,9 @@ def apply_master(s, product_id: int) -> int:
                 val = [{**i, "id": ids.get(i["url"], "")} for i in val]
             if val:
                 base[f] = val
+        block = produktdaten.as_html(p.compliance)
+        if block and "description" in fields and block not in (base.get("description") or ""):
+            base["description"] = (base.get("description") or "") + block  # Pflichtangaben mit übergeben
         save_draft(s, row.id, base)
         n += 1
     return n

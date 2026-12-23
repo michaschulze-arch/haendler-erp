@@ -77,6 +77,8 @@
     </form>
     {% if item.bullets %}<ul class="features">{% for b in item.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
     {% if item.description %}<div class="content">{{ clean_html(item.description)|safe }}</div>{% endif %}
+    {% if item.pflicht %}<div class="content"><h2>Angaben zur Produktsicherheit und zum Material</h2>
+      {% for block in item.pflicht %}{% for titel, text in block %}<p><strong>{{ titel }}:</strong> {{ text }}</p>{% endfor %}{% endfor %}</div>{% endif %}
     <p class="morelinks">
       {% if item.group %}<a href="{{ base }}/kategorie/{{ slugify(item.group) }}">Alle {{ item.group }}</a>{% endif %}
       {% if item.brand %} · <a href="{{ base }}/marke/{{ slugify(item.brand) }}">Mehr von {{ item.brand }}</a>{% endif %}

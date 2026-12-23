@@ -29,6 +29,12 @@
   <div class="wide"><button class="btn-primary">Speichern</button></div>
 </form>
 
+<h1 style="margin-top:26px">Pflichtangaben (Produktsicherheit, Material, Zoll)</h1>
+<form method="post" action="/lager/artikel/{{ p.id }}/pflichtangaben" class="card form-grid">
+  {% for k, titel in pflichtfelder %}<label>{{ titel }}<input name="{{ k }}" value="{{ (p.compliance or {}).get(k, '') }}"></label>{% endfor %}
+  <label class="check wide"><input type="checkbox" name="marke" value="ja" {{ 'disabled' if not p.brand }}> Auf alle Artikel der Marke {{ p.brand or '(keine Marke)' }} übernehmen (leere Felder überschreiben nichts)</label>
+  <div class="wide"><button>Pflichtangaben speichern</button></div>
+</form>
 <h1 style="margin-top:26px">Stamm-Inhalt für alle Kanäle</h1>
 <p class="muted">Einmal pflegen, dann als Entwurf in alle verknüpften Angebote übernehmen. Jeder Kanal bekommt nur die Felder, die er kennt.
 Übertragen wird erst, wenn Sie es im jeweiligen Angebot bestätigen.</p>

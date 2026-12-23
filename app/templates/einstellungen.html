@@ -64,6 +64,11 @@
     <label>E-Mail (Antwortadresse, Kopien)<input name="email" type="email" value="{{ clean(c.email) }}"></label>
     <label>USt-IdNr.<input name="vat_id" value="{{ clean(inv.get('vat_id','')) }}" placeholder="DE123456789"></label>
     <label>Steuernummer<input name="tax_number" value="{{ clean(inv.get('tax_number','')) }}"></label>
+    <label>EORI-Nummer<input name="eori" value="{{ inv.get('eori','') }}" placeholder="DE1234567…"></label>
+    <label>LUCID-Registrierungsnummer (Verpackungsregister)<input name="lucid" value="{{ inv.get('lucid','') }}"></label>
+    <label>Duales System (z. B. Grüner Punkt) und Vertragsnummer<input name="dual_system" value="{{ inv.get('dual_system','') }}"></label>
+    <label>Verpackung je Paket: Papier/Karton (g)<input name="pack_paper" type="number" min="0" value="{{ inv.get('pack_paper',0) }}"></label>
+    <label>Verpackung je Paket: Kunststoff (g)<input name="pack_plastic" type="number" min="0" value="{{ inv.get('pack_plastic',0) }}"></label>
     <label>Rechnungsnummer beginnt mit<input name="prefix" value="{{ inv.get('prefix','RE-') }}"></label>
     <label class="check" style="flex-direction:row;align-self:end"><input type="checkbox" name="oss" value="ja" {{ 'checked' if inv.get('oss', True) }}> EU-Kunden: Steuersatz des Lieferlandes (OSS)</label>
     <label class="wide">Briefkopf für Bestellungen an Lieferanten (je Zeile)<textarea name="address" rows="2">{{ clean_lines(c.address) }}</textarea></label>

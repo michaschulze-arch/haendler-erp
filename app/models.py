@@ -125,6 +125,7 @@ class Product(Base):
     weight_g: Mapped[int] = mapped_column(Integer, default=0)  # Versandgewicht pro Stück
     location: Mapped[str] = mapped_column(String(50), default="")  # Lagerplatz (für die Pickliste)
     content: Mapped[dict] = mapped_column(JSON, default=dict)  # Stamm-Inhalt für alle Kanäle
+    compliance: Mapped[dict] = mapped_column(JSON, default=dict, nullable=True)  # GPSR, Material, Zoll
     # Nur Artikel mit gepflegtem Bestand werden an die Kanäle gemeldet (Schutz vor "0"-Meldungen)
     sync_stock: Mapped[bool] = mapped_column(Boolean, default=False)
     # Eigener Shop

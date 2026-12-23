@@ -26,6 +26,7 @@ from . import mailer
 from .config import Config, ShopConfig
 from .db import SessionLocal
 from .lager import RESERVED
+from . import produktdaten
 from .models import Company, Order, OrderItem, Product, ShopPage
 from .payments import PROVIDERS, get_provider
 
@@ -174,6 +175,7 @@ def group_products(products: list[Product], res: dict) -> list[dict]:
                                                       "available": v._available is None or v._available > 0}
                                     for v in g["variants"]},
                     "bullets": c.get("bullets") or [], "description": c.get("description") or "",
+                    "pflicht": produktdaten.blocks(g["variants"]),
                     "seo_title": c.get("seo_title") or title, "seo_description": c.get("seo_description") or "",
                     "soldout": all(v._available is not None and v._available <= 0 for v in g["variants"])})
     return out
