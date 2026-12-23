@@ -31,7 +31,8 @@ class AmazonConnector(Connector):
     fields = [("client_id", "LWA Client-ID (amzn1.application-oa2-client…)", "text"),
               ("client_secret", "LWA Client-Secret", "secret"),
               ("refresh_token", "Refresh-Token (Atzr|…)", "secret"),
-              ("seller_id", "Händler-ID (Merchant Token)", "text")]
+              ("seller_id", "Händler-ID (Merchant Token)", "text"),
+              ("orders_api", "Nur bei Problemen: „v0“ = alte Bestell-Schnittstelle (endet 27.03.2027)", "text")]
     help = ("Seller Central → Apps und Services → <b>Apps entwickeln</b> → Entwicklerprofil (private Entwicklung) → "
             "Rollen anfordern: Bestellungen, Direkt-an-Verbraucher-Versand, Produktauflistung, Steuerrechnungen → App anlegen → "
             "„LWA-Anmeldedaten anzeigen“ (Client-ID/Secret) → „Autorisieren“ (Refresh-Token). "
@@ -79,6 +80,79 @@ class AmazonConnector(Connector):
         raise RuntimeError(f"Amazon Anfragelimit dauerhaft erreicht: {path}")
 
     def fetch_orders(self, since: datetime) -> list[NOrder]:
+        if str(self.cred.get("orders_api", "")).strip().lower() == "v0":
+            return self._fetch_orders_v0(since)
+        return self._fetch_orders_2026(since)
+
+    def _search(self, token: str, params: dict) -> dict | None:
+        """searchOrders. None = Zugriff auf Käuferdaten verweigert. Limit: nur wenige Aufrufe auf Vorrat,
+        danach einer alle 3 Minuten – deshalb lange warten statt abbrechen."""
+        for wait in (10, 30, 60, 180, 200, 0):
+            r = self.client.get(f"{self.endpoint}/orders/2026-01-01/orders", params=params,
+                                headers={"x-amz-access-token": token})
+            if r.status_code == 429 and wait:
+                time.sleep(wait)
+                continue
+            if r.status_code == 403 and "BUYER" in params["includedData"]:
+                return None
+            if r.status_code >= 300:
+                raise RuntimeError(f"Amazon HTTP {r.status_code}: {r.text[:500]}")
+            return r.json()
+        raise RuntimeError("Amazon Anfragelimit dauerhaft erreicht")
+
+    def _fetch_orders_2026(self, since: datetime) -> list[NOrder]:
+        """Orders API 2026-01-01: Bestellungen mit Positionen und Anschrift in einem Abruf."""
+        token = self._access_token()
+        params = {"marketplaceIds": ",".join(self.marketplaces), "lastUpdatedAfter": iso(since),
+                  "maxResultsPerPage": 100, "includedData": "BUYER,RECIPIENT,PROCEEDS,FULFILLMENT"}
+        result = []
+        while True:
+            data = self._search(token, params)
+            if data is None:  # App ohne Rolle für Käuferdaten: ohne Anschrift weiter
+                params["includedData"] = "PROCEEDS,FULFILLMENT"
+                continue
+            result += [n for n in map(self._order_2026, data.get("orders") or []) if n]
+            nxt = (data.get("pagination") or {}).get("nextToken")
+            if not nxt:
+                return result
+            params["paginationToken"] = nxt
+
+    def _order_2026(self, o: dict) -> NOrder | None:
+        ff = o.get("fulfillment") or {}
+        status = ff.get("fulfillmentStatus", "")
+        if status in ("PENDING", "PENDING_AVAILABILITY"):
+            return None  # noch nicht bezahlt bzw. Vorbestellung
+
+        def money(m) -> float:
+            return float((m or {}).get("amount") or 0)
+
+        items = []
+        for it in o.get("orderItems") or []:
+            product, qty = it.get("product") or {}, int(it.get("quantityOrdered") or 0)
+            unit = money((product.get("price") or {}).get("unitPrice"))
+            if not unit and qty:
+                parts = (it.get("proceeds") or {}).get("breakdowns") or []
+                unit = round(sum(money(b.get("subtotal")) for b in parts if b.get("type") == "ITEM") / qty, 2)
+            items.append(NItem(sku=product.get("sellerSku", ""), title=product.get("title", ""),
+                               external_item_id=it.get("orderItemId", ""), quantity=qty, unit_price=unit))
+        addr = (o.get("recipient") or {}).get("deliveryAddress") or {}
+        buyer = o.get("buyer") or {}
+        total = (o.get("proceeds") or {}).get("grandTotal") or {}
+        return NOrder(
+            external_id=o["orderId"], order_date=parse_dt(o["createdTime"]), channel_status=status.title(),
+            total=money(total), currency=total.get("currencyCode") or "EUR",
+            buyer_name=buyer.get("buyerName") or addr.get("name", ""), buyer_email=buyer.get("buyerEmail", ""),
+            ship_name=addr.get("name", ""), ship_company=addr.get("companyName", "") or "",
+            ship_street=addr.get("addressLine1", "") or "",
+            ship_street2=" ".join(filter(None, [addr.get("addressLine2"), addr.get("addressLine3")])),
+            ship_zip=addr.get("postalCode", ""), ship_city=addr.get("city", ""),
+            ship_country=addr.get("countryCode") or "DE", ship_phone=addr.get("phone", "") or "",
+            is_prime="PRIME" in (o.get("programs") or []), fulfilled_by_channel=ff.get("fulfilledBy") == "AMAZON",
+            cancelled=status == "CANCELLED", shipped=status == "SHIPPED", items=items,
+            raw={**o, "MarketplaceId": (o.get("salesChannel") or {}).get("marketplaceId")})
+
+    def _fetch_orders_v0(self, since: datetime) -> list[NOrder]:
+        """Alte Orders API v0 – wird am 27.03.2027 abgeschaltet."""
         token = self._access_token()
         rdt = self._rdt(token) or token
         params = {
