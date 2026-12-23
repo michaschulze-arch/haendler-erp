@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Inventur{% endblock %}
+{% block content %}
+<h1>Inventur</h1>
+<p><a href="/lager">← Lager</a>{% for x in companies %} · {% if x.key == c.key %}<strong>{{ x.name }}</strong>{% else %}<a href="?company={{ x.key|urlencode }}">{{ x.name }}</a>{% endif %}{% endfor %}</p>
+<p class="muted">Gezählt wird, was im Regal liegt, auch schon bestellte, aber noch nicht verschickte Ware. Jeder Scan zählt die Menge dazu.
+Artikel, die Sie nicht zählen, bleiben unverändert.</p>
+{% if msg %}<div class="card" style="font-size:18px">{{ msg }}</div>{% endif %}
+{% if c %}
+<form method="post" action="/lager/inventur" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+  <input type="hidden" name="company" value="{{ c.key }}">
+  <input name="code" autofocus autocomplete="off" required placeholder="EAN oder SKU scannen …" style="font-size:20px;flex:1">
+  <label>Menge<input type="number" name="menge" value="1" min="0" style="width:90px"></label>
+  <label class="check"><input type="checkbox" name="gesamt" value="ja"> Menge ersetzt die bisherige Zählung</label>
+  <button>Erfassen</button>
+</form>
+<div class="table-wrap"><table><tr><th>SKU</th><th>Artikel</th><th>Platz</th><th class="num">Bestand</th><th class="num">Gezählt</th><th class="num">Differenz</th></tr>
+  {% for row, p in rows %}<tr><td>{{ p.sku }}</td><td>{{ p.name }}</td><td>{{ p.location or '' }}</td><td class="num">{{ row.expected }}</td><td class="num">{{ row.counted }}</td>
+    <td class="num">{{ '%+d'|format(row.counted - row.expected) if row.counted != row.expected else '0' }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">Noch nichts gezählt.</td></tr>{% endfor %}</table></div>
+{% if rows %}
+<form method="post" action="/lager/inventur/abschluss" class="actions" onsubmit="return confirm('Wirklich ausführen?')">
+  <input type="hidden" name="company" value="{{ c.key }}">
+  <button name="aktion" value="buchen">Differenzen buchen und Inventur abschließen</button>
+  <button name="aktion" value="verwerfen" class="btn-light">Zählung verwerfen</button>
+</form>
+{% endif %}{% endif %}
+{% endblock %}

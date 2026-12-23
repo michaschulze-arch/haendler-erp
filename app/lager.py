@@ -1,5 +1,5 @@
 """Lagerbuchungen an einer Stelle: Jede Bestandsänderung steht im Lagerjournal."""
-from .models import Product, StockMovement
+from .models import InventoryCount, Product, StockMovement
 
 # Bestellungen, deren Ware noch im Regal liegt, aber schon vergeben ist
 RESERVED = ("neu", "zahlung_offen", "zurueckgestellt")
@@ -32,3 +32,38 @@ def set_order_booked(s, order, booked: bool, reason: str) -> None:
     for i in order.items:
         if i.sku in products:
             book(s, products[i.sku], -i.quantity if booked else i.quantity, reason, order.external_id)
+
+
+def count(s, company_id: int, code: str, qty: int = 1, total: bool = False) -> Product | None:
+    """Scan bei der Inventur: EAN oder SKU. qty wird dazugezählt, bei total=True ersetzt es die Zählung."""
+    code = code.strip()
+    if not code:
+        return None
+    found = s.query(Product).filter(Product.company_id == company_id, Product.sku == code).all() \
+        or s.query(Product).filter(Product.company_id == company_id, Product.ean == code).all()
+    if len(found) != 1:  # unbekannt oder EAN doppelt vergeben
+        return None
+    p = found[0]
+    row = s.get(InventoryCount, p.id)
+    if row is None:
+        row = InventoryCount(product_id=p.id, expected=p.stock or 0, counted=0)
+        s.add(row)
+    row.counted = max(qty if total else row.counted + qty, 0)
+    return p
+
+
+def open_counts(s, company_id: int) -> list[tuple[InventoryCount, Product]]:
+    return (s.query(InventoryCount, Product).join(Product, Product.id == InventoryCount.product_id)
+            .filter(Product.company_id == company_id).order_by(Product.sku).all())
+
+
+def finish_count(s, company_id: int, ref: str) -> int:
+    """Differenzen buchen. Gebucht wird die Abweichung vom Bestand beim Zählen,
+    damit Verkäufe zwischen Zählen und Buchen erhalten bleiben. Nicht gezählte Artikel bleiben unverändert."""
+    n = 0
+    for row, p in open_counts(s, company_id):
+        if row.counted != row.expected:
+            book(s, p, row.counted - row.expected, "Inventur", ref)
+            n += 1
+        s.delete(row)
+    return n

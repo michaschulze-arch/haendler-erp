@@ -382,3 +382,12 @@ class SalesLine(Base):
     title: Mapped[str] = mapped_column(String(300), default="")
     qty: Mapped[int] = mapped_column(Integer, default=0)
     gross: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
+
+
+class InventoryCount(Base):
+    """Laufende Inventur: gezählte Menge je Artikel, noch nicht gebucht."""
+    __tablename__ = "inventory_counts"
+
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    expected: Mapped[int] = mapped_column(Integer, default=0)  # Bestand beim ersten Zählen
+    counted: Mapped[int] = mapped_column(Integer, default=0)

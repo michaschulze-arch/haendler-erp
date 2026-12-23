@@ -935,6 +935,39 @@ def _movements(s, sku: str, limit: int | None):
     return s.execute(stmt.order_by(StockMovement.id.desc()).limit(limit)).all()
 
 
+@app.get("/lager/inventur", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def inventory_page(request: Request, company: str = "", msg: str = ""):
+    with SessionLocal() as s:
+        companies = s.scalars(select(Company).order_by(Company.name)).all()
+        c = next((x for x in companies if x.key == company), companies[0] if companies else None)
+        rows = lager.open_counts(s, c.id) if c else []
+    return render(request, "inventur.html", companies=companies, c=c, rows=rows, msg=msg)
+
+
+@app.post("/lager/inventur", dependencies=[Depends(auth)])
+def inventory_scan(company: str = Form(...), code: str = Form(""), menge: int = Form(1), gesamt: str = Form("")):
+    with SessionLocal() as s:
+        c = s.scalar(select(Company).where(Company.key == company))
+        p = lager.count(s, c.id, code, min(menge, 100000), gesamt == "ja") if c else None
+        s.commit()
+        msg = f"{p.sku}: erfasst" if p else f"„{code[:40]}“ nicht eindeutig gefunden (SKU oder EAN prüfen)"
+    return RedirectResponse(f"/lager/inventur?company={quote(company)}&msg=" + quote(msg), 303)
+
+
+@app.post("/lager/inventur/abschluss", dependencies=[Depends(auth)])
+def inventory_finish(company: str = Form(...), aktion: str = Form(...)):
+    with SessionLocal() as s:
+        c = s.scalar(select(Company).where(Company.key == company))
+        if aktion == "buchen":
+            msg = f"{lager.finish_count(s, c.id, datetime.utcnow().strftime('%d.%m.%Y'))} Differenz(en) gebucht"
+        else:
+            for row, _ in lager.open_counts(s, c.id):
+                s.delete(row)
+            msg = "Zählung verworfen, Bestand unverändert"
+        s.commit()
+    return RedirectResponse(f"/lager/inventur?company={quote(company)}&msg=" + quote(msg), 303)
+
+
 @app.get("/lager/journal", response_class=HTMLResponse, dependencies=[Depends(auth)])
 def stock_journal(request: Request, sku: str = ""):
     with SessionLocal() as s:
