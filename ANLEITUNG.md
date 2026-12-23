@@ -455,6 +455,21 @@ Der Benutzer `backup` braucht nur Leserechte auf den Ordner `sicherung`.
 Einmal im Vierteljahr probieren – eine nie getestete Sicherung ist keine. Bei einer Probe die Software
 **nicht** starten, sie würde mit den echten Zugängen arbeiten.
 
+### Notfall-Kopie auf einem Windows-PC (offline)
+1. Docker Desktop und age (`winget install FiloSottile.age`) installieren, das Projekt von GitHub in einen
+   Ordner je Firma entpacken und **`Notfall-1-Vorbereiten.bat`** ausführen. Danach nach Updates wiederholen.
+2. Im Ernstfall oder zur Probe: Sicherungsdatei und Schlüsseldatei zusammen auf **`Notfall-2-Starten.bat`**
+   ziehen. Läuft unter http://localhost:8000 und sendet **nichts** nach draußen.
+3. Soll der PC die Arbeit übernehmen: **`Notfall-3-Online-nehmen.bat`** (vorher Hauptserver aus, Passwörter neu).
+
+Für eine neuere Sicherung den Ordner frisch anlegen und vorher im alten `docker compose down -v` ausführen
+(löscht die Daten dieser Kopie). Je Firma ein eigener Ordner; gleichzeitig nur eine starten (Port 8000).
+Die Kopie enthält Kundendaten und Zugänge: Festplatte mit BitLocker verschlüsseln.
+
+### Alte Verkäufe für die Bestellvorschläge
+- **Billbee:** `python -m app.cli billbee-archiv --firma <schlüssel>` und danach `auswertung-aufbauen`.
+- **Tricoma, JTL-Wawi:** Verkäufe als CSV ausgeben, unter **Einkaufsplanung → Alte Verkäufe einlesen** hochladen.
+
 ## Was als Nächstes kommt
 
 - Monatlicher Abruf der Marktplatz-Abrechnungen (Amazon, eBay, OTTO, PayPal) ins Monatspaket
@@ -472,3 +487,4 @@ Einmal im Vierteljahr probieren – eine nie getestete Sicherung ist keine. Bei 
    Nach dem Test in Billbee prüfen, dass die Rechnung unverändert ist, dann ohne `--test` alle PDFs holen. Kontrolle im ERP unter „Billbee-Archiv“.
 3. **Artikel:** `docker compose exec -T app python -m app.cli billbee-artikel --firma schulze` (Preise bleiben unverändert; `--bestand` übernimmt die Bestände).
 4. Kanäle direkt anschließen (Amazon, OTTO, eBay, Shopware, Temu), Parallelbetrieb vergleichen, dann Billbee-Konto im ERP deaktivieren und Billbee kündigen.
+

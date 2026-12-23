@@ -39,6 +39,11 @@ def rebuild_from_archive(s, company_id: int, log=print) -> int:
             log(f"  {n} Positionen …")
     s.add_all(batch)
     s.commit()
+    # dieselbe Bestellung kam schon per CSV: nicht doppelt zählen
+    s.execute(delete(SalesLine).where(SalesLine.company_id == company_id, SalesLine.source == "csv",
+                                      SalesLine.order_ref.in_(select(SalesLine.order_ref).where(
+                                          SalesLine.company_id == company_id, SalesLine.source == "billbee"))))
+    s.commit()
     return n + len(batch)
 
 
@@ -59,7 +64,7 @@ def refresh_from_orders(s, days: int = 120) -> int:
     """ERP-Bestellungen der letzten `days` Tage neu einlesen (ohne die, die schon im Billbee-Archiv stehen)."""
     since = datetime.utcnow() - timedelta(days=days)
     s.execute(delete(SalesLine).where(SalesLine.source == "erp", SalesLine.day >= since))
-    archived = {r for (r,) in s.execute(select(SalesLine.order_ref).where(SalesLine.source == "billbee",
+    archived = {r for (r,) in s.execute(select(SalesLine.order_ref).where(SalesLine.source.in_(("billbee", "csv")),
                                                                           SalesLine.day >= since - timedelta(days=5))).all()}
     orders = s.scalars(select(Order).options(selectinload(Order.items))
                        .where(Order.order_date >= since, Order.status.notin_(["storniert", "zahlung_offen"]))).all()

@@ -17,6 +17,12 @@
   <button class="btn-light">Berechnen</button>
 </form>
 {% if not suppliers %}<div class="card">Noch kein Lieferant angelegt – unter <a href="/lieferanten">Lieferanten</a> z. B. „Atut Socks“ mit Lieferzeit anlegen.</div>{% endif %}
+<details class="card"><summary>Alte Verkäufe einlesen (Tricoma, JTL-Wawi …)</summary>
+  <p class="muted">CSV mit Datum, Bestellnummer, Artikelnummer oder EAN und Menge. Bereits vorhandene Bestellnummern
+  werden übersprungen. Ändert weder Bestand noch Buchhaltung.</p>
+  <form method="post" action="/einkaufsplanung/verkaeufe" enctype="multipart/form-data" class="actions">
+    <select name="company_id">{% for c in companies %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
+    <input type="file" name="datei" accept=".csv,.txt" required><button>Einlesen</button></form></details>
 <details class="card"><summary>Artikel einer Marke einem Lieferanten zuordnen (z. B. Max Lindner → Atut)</summary>
   <form method="post" action="/einkaufsplanung/zuordnen" class="form-grid" style="margin-top:8px">
     <select name="marke">{% for b in brands %}<option>{{ b }}</option>{% endfor %}</select>

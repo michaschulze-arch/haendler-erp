@@ -16,6 +16,7 @@ services:
       DATABASE_URL: postgresql+psycopg2://erp:${DB_PASSWORD}@db:5432/erp
       ERP_CONFIG: /srv/config.yaml
       DATA_DIR: /srv/data
+      ERP_OFFLINE: ${ERP_OFFLINE:-}   # 1 = Notfall-Kopie, sendet nichts nach draußen
       EBAY_VERIFICATION_TOKEN: ${EBAY_VERIFICATION_TOKEN:-}   # eBay-Kontolöschung, nur in .env
       EBAY_ENDPOINT_URL: ${EBAY_ENDPOINT_URL:-}
     volumes:

@@ -8,6 +8,7 @@ import io
 import json
 from decimal import Decimal
 import logging
+import os
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -69,6 +70,8 @@ STATUS_LABELS = {"neu": "Offen", "label_erstellt": "Label erstellt", "versendet"
 
 
 def run_sync():
+    if os.environ.get("ERP_OFFLINE") == "1":
+        return ["Offline-Betrieb: kein Abruf"]
     if not sync_lock.acquire(blocking=False):
         return ["Abruf läuft bereits"]
     try:
@@ -1461,14 +1464,29 @@ def planning_page(request: Request, lieferant: int = 0, marke: str = "", reichwe
     from .models import Supplier
     with SessionLocal() as s:
         sup = s.scalars(select(Supplier).order_by(Supplier.name)).all()
+        companies = s.scalars(select(Company).order_by(Company.name)).all()
         rows = A.planning(s, None, lieferant or None, marke, int(lieferzeit) if lieferzeit.isdigit() else None, reichweite)
         brands = sorted({b for (b,) in s.execute(select(Product.brand).distinct()).all() if b})
     if nur_vorschlag:
         rows = [r for r in rows if r["vorschlag"]]
-    return render(request, "einkaufsplanung.html", rows=rows, suppliers=sup, brands=brands, msg=msg,
+    return render(request, "einkaufsplanung.html", companies=companies, rows=rows, suppliers=sup, brands=brands, msg=msg,
                   f={"lieferant": lieferant, "marke": marke, "reichweite": reichweite, "lieferzeit": lieferzeit,
                      "nur_vorschlag": nur_vorschlag},
                   summe=sum(r["vorschlag"] for r in rows))
+
+
+@app.post("/einkaufsplanung/verkaeufe", dependencies=[Depends(auth)])
+async def sales_history_import(company_id: int = Form(...), datei: UploadFile = File(...)):
+    from . import verkaufsimport
+    raw = await datei.read(30_000_000)
+    with SessionLocal() as s:
+        try:
+            r = verkaufsimport.importieren(s, company_id, importer.decode(raw))
+            msg = (f"{r['neu']} Verkaufszeilen übernommen, {r['doppelt']} schon vorhanden, "
+                   f"{r['unlesbar']} nicht lesbar.")
+        except verkaufsimport.ImportFehler as e:
+            msg = f"Fehler: {e}"
+    return RedirectResponse("/einkaufsplanung?msg=" + quote(msg), 303)
 
 
 @app.post("/einkaufsplanung/entwurf", dependencies=[Depends(auth)])

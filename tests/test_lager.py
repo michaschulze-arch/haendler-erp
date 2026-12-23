@@ -72,3 +72,26 @@ def test_bestellentwurf_liegt_bereit_und_verdoppelt_sich_nicht():
     p.stock = 500
     s.commit()
     assert purchasing.refresh_auto_drafts(s) == 0 and not s.scalars(select(PurchaseOrder)).all()
+
+
+def test_alte_verkaeufe_werden_nicht_doppelt_gezaehlt():
+    from app import verkaufsimport
+    s, c, p = db()
+    csv = "Datum;Auftragsnummer;Artikelnummer;Menge\n01.11.2026;A1;S1;3\n01.11.2026;A1;S2;1\nfalsch;A2;S1;1\n"
+    assert verkaufsimport.importieren(s, c.id, csv) == {"neu": 2, "doppelt": 0, "unlesbar": 1}
+    assert verkaufsimport.importieren(s, c.id, csv)["neu"] == 0 and p.stock == 10
+
+
+def test_offline_sperrt_verbindungen_nach_draussen():
+    import socket
+
+    import pytest
+
+    from app import offline
+    offline.sperren()
+    try:
+        with pytest.raises(OSError, match="Offline"):
+            socket.create_connection(("api.example.com", 443), timeout=1)
+        assert socket.getaddrinfo("127.0.0.1", 80)
+    finally:
+        offline.freigeben()
